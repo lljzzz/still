@@ -93,12 +93,13 @@ fs.writeFileSync(
 console.log(`\nRelease files for ${tag} are in ./release`);
 
 if (publish) {
-  run("gh", [
+  // gh is a real executable, so skip the shell (it would split the title).
+  execFileSync("gh", [
     "release", "create", tag,
     "--repo", repo,
     "--title", `Still ${tag}`,
     "--notes-file", path.join(out, "notes.md"),
     ...["Still.exe", setup, "SHA256SUMS.txt", "latest.json"].map((f) => path.join(out, f)),
-  ]);
+  ], { cwd: root, stdio: "inherit" });
   console.log(`Published https://github.com/${repo}/releases/tag/${tag}`);
 }
