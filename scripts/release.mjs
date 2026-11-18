@@ -81,7 +81,15 @@ fs.writeFileSync(
     2,
   ) + "\n",
 );
-fs.writeFileSync(path.join(out, "notes.md"), `${notes}\n`);
+fs.writeFileSync(
+  path.join(out, "notes.md"),
+  `**Download \`${setup}\`** to install Still. Installed copies update themselves from now on. ` +
+    `\`Still.exe\` runs without installing, but can only tell you when there's a new version. ` +
+    `Needs Windows 10 or 11 with the WebView2 runtime. The builds aren't code-signed yet, so ` +
+    `SmartScreen may warn you the first time: "More info", then "Run anyway".\n\n` +
+    `### What's new\n\n${notes}\n\n` +
+    `Full history: [CHANGELOG.md](https://github.com/${repo}/blob/main/CHANGELOG.md)\n`,
+);
 console.log(`\nRelease files for ${tag} are in ./release`);
 
 if (publish) {
