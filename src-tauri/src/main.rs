@@ -156,6 +156,10 @@ fn get_config(engine: State<Engine>) -> Config {
     engine.config.lock().unwrap().clone()
 }
 #[tauri::command]
+async fn list_audio_outputs() -> Result<Vec<String>, String> {
+    audio::output_devices()
+}
+#[tauri::command]
 fn get_metrics(metrics: State<LatestMetrics>) -> Metrics {
     metrics.0.lock().unwrap().clone()
 }
@@ -513,6 +517,7 @@ fn main() {
             update_settings,
             import_font,
             read_font,
+            list_audio_outputs,
             remove_font,
             flush_settings,
             open_editor,
@@ -557,14 +562,22 @@ fn main() {
             app.manage(LatestMetrics(Mutex::new(Metrics::default())));
             app.manage(CodeDocuments::default());
             app.manage(audio::AudioDemand::default());
-            audio::spawn(app.handle().clone(), |app| {
-                let engine = app.state::<Engine>();
-                audio::wanted_by(app, |id| {
-                    engine.config.lock().unwrap().widgets.get(id).is_some_and(|w| {
-                        w.enabled && w.code.permissions.iter().any(|p| p == "audio")
+            audio::spawn(
+                app.handle().clone(),
+                |app| {
+                    let engine = app.state::<Engine>();
+                    audio::wanted_by(app, |id| {
+                        engine.config.lock().unwrap().widgets.get(id).is_some_and(|w| {
+                            w.enabled && w.code.permissions.iter().any(|p| p == "audio")
+                        })
                     })
-                })
-            });
+                },
+                |app| {
+                    let engine = app.state::<Engine>();
+                    let output = engine.config.lock().unwrap().settings.audio_output.clone();
+                    output
+                },
+            );
             for w in config.widgets.values() {
                 create_widget(app.handle(), w)?;
             }

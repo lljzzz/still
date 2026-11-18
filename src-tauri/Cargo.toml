@@ -1,6 +1,6 @@
 [package]
 name = "still"
-version = "0.4.0"
+version = "0.4.1"
 description = "Desktop widgets for Windows"
 license = "MIT"
 repository = "https://github.com/lljzzz/still"

@@ -1,7 +1,10 @@
 // Launch an isolated test profile with WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=
-// --remote-debugging-port=9223. This exercises the real Tauri commands and windows.
+// --remote-debugging-port=9223 (scripts/test-app.ps1 does this). It exercises the real Tauri commands and windows.
 import { chromium, expect } from "@playwright/test";
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9223");
+const browser = await chromium.connectOverCDP("http://127.0.0.1:9223").catch(() => {
+  console.error("Can't reach the test copy of Still. Start it with scripts/test-app.ps1 first.");
+  process.exit(1);
+});
 const context = browser.contexts()[0];
 const page = context
   .pages()

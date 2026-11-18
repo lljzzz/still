@@ -36,35 +36,86 @@ struct Shared {
     received: Instant,
 }
 
-pub fn spawn<R: tauri::Runtime>(app: tauri::AppHandle<R>, wanted: impl Fn(&tauri::AppHandle<R>) -> bool + Send + 'static) {
+
+/// The setting value meaning "whatever Windows uses for playback".
+pub const DEFAULT_OUTPUT: &str = "default";
+const DEVICE_CHECK: Duration = Duration::from_secs(2);
+
+pub fn spawn<R: tauri::Runtime>(
+    app: tauri::AppHandle<R>,
+    wanted: impl Fn(&tauri::AppHandle<R>) -> bool + Send + 'static,
+    selected_output: impl Fn(&tauri::AppHandle<R>) -> String + Send + 'static,
+) {
     std::thread::spawn(move || {
         let shared = Arc::new(Mutex::new(Shared {
             samples: VecDeque::with_capacity(FFT_SIZE * 2),
             sample_rate: 48_000,
             received: Instant::now(),
         }));
+        let silence = || AudioFrame { bands: vec![0.0; BANDS], ..Default::default() };
         let mut stream: Option<cpal::Stream> = None;
-        let mut retry_at = Instant::now();
-        let mut smooth = AudioFrame {
-            bands: vec![0.0; BANDS],
-            ..Default::default()
-        };
+        // Name of the device being captured.
+        let mut capturing: Option<String> = None;
+        let mut selected = String::new();
+        let mut next_check = Instant::now();
+        // The last problem shown, so a missing device doesn't repeat the same message.
+        let mut reported = String::new();
+        let mut smooth = silence();
         let mut silent_frames = 0u32;
         loop {
             std::thread::sleep(FRAME);
             if !wanted(&app) {
                 if stream.take().is_some() {
-                    smooth = AudioFrame { bands: vec![0.0; BANDS], ..Default::default() };
+                    smooth = silence();
                 }
+                capturing = None;
                 continue;
             }
-            if stream.is_none() && Instant::now() >= retry_at {
-                match open(shared.clone()) {
-                    Ok(s) => stream = Some(s),
-                    Err(error) => {
-                        retry_at = Instant::now() + Duration::from_secs(5);
-                        let _ = app.emit("engine-error", format!("Audio capture is unavailable: {error}"));
+            // Re-check the device when the setting changes, and every couple of
+            // seconds so unplugged headphones or a new Windows default are followed.
+            let setting = selected_output(&app);
+            if setting != selected || Instant::now() >= next_check {
+                selected = setting;
+                next_check = Instant::now() + DEVICE_CHECK;
+                let mut problem = String::new();
+                match resolve(&selected) {
+                    Ok((device, name, missing)) => {
+                        if let Some(missing) = missing {
+                            problem = format!(
+                                "{missing} isn't available, so music widgets are listening to {name} instead."
+                            );
+                        }
+                        if capturing.as_deref() != Some(name.as_str()) {
+                            stream = None;
+                            {
+                                let mut state = shared.lock().unwrap();
+                                state.samples.clear();
+                                state.received = Instant::now();
+                            }
+                            smooth = silence();
+                            match open(shared.clone(), device) {
+                                Ok(s) => {
+                                    stream = Some(s);
+                                    capturing = Some(name);
+                                }
+                                Err(error) => {
+                                    capturing = None;
+                                    problem = format!("Couldn't listen to {name}: {error}");
+                                }
+                            }
+                        }
                     }
+                    Err(error) => {
+                        stream = None;
+                        capturing = None;
+                        problem = format!("Audio capture is unavailable: {error}");
+                    }
+                }
+                if problem != reported {
+                    if !problem.is_empty() {
+                        let _ = app.emit("engine-error", &problem);
+                    }
+                    reported = problem;
                 }
             }
             let frame = {
@@ -84,12 +135,43 @@ pub fn spawn<R: tauri::Runtime>(app: tauri::AppHandle<R>, wanted: impl Fn(&tauri
     });
 }
 
-fn open(shared: Arc<Mutex<Shared>>) -> Result<cpal::Stream, String> {
-    use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
+/// Names of the playback devices that can be captured, as Windows shows them.
+pub fn output_devices() -> Result<Vec<String>, String> {
+    use cpal::traits::HostTrait;
+    let mut names: Vec<String> = cpal::default_host()
+        .output_devices()
+        .map_err(|e| e.to_string())?
+        .map(|device| device.to_string())
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// Finds the device for a setting. A chosen device that isn't connected falls
+/// back to the Windows default; the third value names the missing device.
+fn resolve(selected: &str) -> Result<(cpal::Device, String, Option<String>), String> {
+    use cpal::traits::HostTrait;
     let host = cpal::default_host();
+    if selected != DEFAULT_OUTPUT {
+        let found = host
+            .output_devices()
+            .map_err(|e| e.to_string())?
+            .find(|device| device.to_string() == selected);
+        if let Some(device) = found {
+            return Ok((device, selected.to_string(), None));
+        }
+    }
     let device = host
         .default_output_device()
-        .ok_or("no playback device")?;
+        .ok_or("no playback device is connected")?;
+    let name = device.to_string();
+    let missing = (selected != DEFAULT_OUTPUT).then(|| selected.to_string());
+    Ok((device, name, missing))
+}
+
+fn open(shared: Arc<Mutex<Shared>>, device: cpal::Device) -> Result<cpal::Stream, String> {
+    use cpal::traits::{DeviceTrait, StreamTrait};
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let channels = supported.channels().max(1) as usize;
     let format = supported.sample_format();

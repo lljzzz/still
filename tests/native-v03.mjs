@@ -1,10 +1,13 @@
 // Native checks for 0.3. Launch the app with an isolated STILL_DATA_DIR and
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223 first.
+// the DevTools port first: scripts/test-app.ps1 does both.
 import { chromium, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 const out = process.env.QA_OUT ?? "qa/v0.4";
 await fs.mkdir(out, { recursive: true });
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9223");
+const browser = await chromium.connectOverCDP("http://127.0.0.1:9223").catch(() => {
+  console.error("Can't reach the test copy of Still. Start it with scripts/test-app.ps1 first.");
+  process.exit(1);
+});
 const context = browser.contexts()[0];
 const pages = () => context.pages();
 await expect.poll(() => pages().some((p) => p.url().includes("widget=clock")), { timeout: 15000 }).toBe(true);
@@ -13,7 +16,11 @@ const manager = pages().find(
 );
 if (!manager) throw new Error("Native manager not found");
 const errors = [];
-manager.on("pageerror", (e) => errors.push(e.message));
+manager.on("pageerror", (e) => {
+  const details = e.stack ?? e.message;
+  console.error("MANAGER PAGE ERROR:", details);
+  errors.push(details);
+});
 await manager.bringToFront();
 await manager.reload();
 await expect(manager.locator(".library-card")).not.toHaveCount(0, { timeout: 15000 });
@@ -71,10 +78,13 @@ await manager.screenshot({ path: `${out}/native-editor-clock-blur.png` });
 // Market reads the catalog and installs a package as its own desktop window.
 await manager.getByRole("button", { name: "Market", exact: true }).click();
 const getConfig = () => manager.evaluate(() => window.__TAURI_INTERNALS__.invoke("get_config"));
+
 async function setCatalog(url) {
   await manager.getByRole("button", { name: "Settings", exact: true }).click();
   await manager.getByRole("textbox", { name: "Catalog address" }).fill(url);
-  await manager.getByRole("button", { name: "Save", exact: true }).click();
+  // Save stays disabled when the address is already saved.
+  const save = manager.getByRole("button", { name: "Save", exact: true });
+  if (await save.isEnabled()) await save.click();
   await expect.poll(async () => (await getConfig()).settings.catalogUrl).toBe(url);
   await manager.getByRole("button", { name: "Market", exact: true }).click();
 }
@@ -88,8 +98,9 @@ if (!manager.url().startsWith("http://localhost") && !(await getConfig()).settin
     /doesn't point to a catalog file|returned 404/,
     { timeout: 15000 },
   );
-  await setCatalog("http://localhost:1420/registry/index.json");
 }
+// The rest uses the local catalog served by `npm run dev`.
+await setCatalog("http://localhost:1420/registry/index.json");
 await expect(manager.locator(".market-card:not(.placeholder)")).toHaveCount(14, { timeout: 10000 });
 await manager.screenshot({ path: `${out}/native-market.png` });
 await manager.getByRole("textbox", { name: "Search the market" }).fill("activity");

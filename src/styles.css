@@ -2852,3 +2852,38 @@ kbd {
     padding: 6px 9px;
   }
 }
+
+/* ---------- audio capture ---------- */
+.settings-group .audio-device {
+  display: block;
+  margin-top: 18px;
+  max-width: 450px;
+}
+.audio-tip {
+  position: fixed;
+  left: 210px;
+  bottom: 52px;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 240px);
+  padding: 10px 10px 10px 16px;
+  border: 1px solid #596e45;
+  border-radius: 6px;
+  background: #26301f;
+  box-shadow: 0 10px 30px #0004;
+  font-size: 12px;
+}
+.audio-tip-message {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.audio-tip-message span {
+  color: #a9b89c;
+}
+.audio-tip .text-button {
+  white-space: nowrap;
+}

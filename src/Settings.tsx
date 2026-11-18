@@ -6,6 +6,7 @@ import {
   defaultCatalogUrl,
   devCatalogUrl,
   importFont,
+  native,
   removeFont,
   reportError,
   saveSettings,
@@ -59,6 +60,7 @@ export function SettingsPage() {
           </div>
         </section>
         <CatalogSettings />
+        <AudioSettings />
         <section className="settings-group shortcuts-group">
           <div className="group-heading">
             <div>
@@ -259,6 +261,67 @@ function CatalogSettings() {
           Use the Still catalog again
         </button>
       ) : null}
+    </section>
+  );
+}
+
+function AudioSettings() {
+  const { config } = useEngine();
+  const [devices, setDevices] = useState<string[] | null>(null);
+  const load = () => {
+    setDevices(null);
+    void command<string[]>("list_audio_outputs").then((list) => setDevices(list ?? []));
+  };
+  useEffect(load, []);
+  const selected = config.settings.audioOutput || "default";
+  const missing = selected !== "default" && devices && !devices.includes(selected);
+  return (
+    <section className="settings-group audio-group">
+      <div className="group-heading">
+        <div>
+          <h2>Audio capture</h2>
+          <p>
+            Music widgets react to the sound playing on this device. If one
+            stays still, pick the output your music actually plays through.
+          </p>
+        </div>
+        <button
+          className="icon-button"
+          aria-label="Refresh device list"
+          title="Refresh device list"
+          disabled={!native || devices === null}
+          onClick={load}
+        >
+          <RotateCcw size={15} />
+        </button>
+      </div>
+      <label className="select-field audio-device">
+        <span>Playback device</span>
+        <select
+          value={selected}
+          disabled={devices === null && native}
+          onChange={(e) =>
+            void saveSettings({ ...config.settings, audioOutput: e.target.value })
+          }
+        >
+          <option value="default">Windows default</option>
+          {devices?.map((device) => (
+            <option key={device} value={device}>
+              {device}
+            </option>
+          ))}
+          {missing && <option value={selected}>{selected} (not connected)</option>}
+        </select>
+      </label>
+      {missing && (
+        <p className="field-help">
+          That device isn't connected right now, so Still listens to the Windows
+          default until it's back.
+        </p>
+      )}
+      {!native && (
+        <p className="field-help">The browser preview can't list devices.</p>
+      )}
     </section>
   );
 }

@@ -52,6 +52,8 @@ The **Fields** tab is where you describe your widget's settings. Each one turns 
 
 Types are `number`, `toggle`, `color`, `text` and `select`.
 
+If your visualizer doesn't move, check **Settings → Audio capture**. Still listens to one playback device, and it has to be the one your music actually plays through.
+
 Errors show up under the preview with the line number from your JavaScript. Ctrl+S saves, and the widget on your desktop updates as soon as you do.
 
 ### What code widgets can't do
@@ -81,7 +83,7 @@ npm run dev                                       # then, in another terminal:
 node tests/hub.mjs                                # drives the manager in a browser
 ```
 
-`tests/native*.mjs` drive the real app through WebView2's DevTools port. `QA.md` explains how.
+`tests/native*.mjs` drive the real app through WebView2's DevTools port. Start a test copy with `.\scripts\test-app.ps1` first; `QA.md` has the details.
 
 If you clone [still-widgets](https://github.com/lljzzz/still-widgets) into a `registry` folder here, the dev build's Market reads that instead of the published catalog, which is handy for testing new widgets. `npm run schema` regenerates the JSON schemas after you change the widget format.
 

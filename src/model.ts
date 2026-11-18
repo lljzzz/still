@@ -118,6 +118,7 @@ export interface Settings {
   closeToTray: boolean;
   shortcuts: Record<string, string>;
   catalogUrl: string;
+  audioOutput: string;
 }
 export interface Config {
   schemaVersion: 3;
@@ -285,6 +286,7 @@ export const defaultSettings: Settings = {
     previousWidget: "Alt+ArrowUp",
     widgetMenu: "Shift+F10",
   },
+  audioOutput: "default",
   catalogUrl: "",
 };
 /** Widgets that ship with the app and work offline. */

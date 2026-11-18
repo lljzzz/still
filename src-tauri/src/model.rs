@@ -205,13 +205,17 @@ pub struct FontAsset {
 pub struct Settings {
     pub close_to_tray: bool,
     pub shortcuts: BTreeMap<String, String>,
-    /// Address of a widget catalog index.json. Empty means not connected.
+    /// Playback device that music widgets listen to, by its Windows name,
+    /// or "default" to follow the Windows default output.
+    pub audio_output: String,
+    /// Address of a widget catalog index.json. Empty means the official catalog.
     pub catalog_url: String,
 }
 impl Default for Settings {
     fn default() -> Self {
         Self {
             close_to_tray: true,
+            audio_output: "default".into(),
             shortcuts: [
                 ("widgets", "Ctrl+1"),
                 ("market", "Ctrl+2"),
@@ -558,6 +562,13 @@ pub fn validate_settings(s: &Settings) -> Result<(), String> {
             return Err("Shortcuts must be unique and include a modifier".into());
         }
     }
+    let device = s.audio_output.as_str();
+    if device.trim().is_empty()
+        || device.chars().count() > 200
+        || device.chars().any(char::is_control)
+    {
+        return Err("Choose a playback device from the list".into());
+    }
     let url = s.catalog_url.as_str();
     if url.len() > 300
         || url.chars().any(char::is_whitespace)
@@ -661,6 +672,7 @@ mod tests {
             .unwrap()
             .remove("blurMode");
         v["settings"].as_object_mut().unwrap().remove("catalogUrl");
+        v["settings"].as_object_mut().unwrap().remove("audioOutput");
         migrate_config_value(&mut v);
         let c: Config = serde_json::from_value(v).unwrap();
         assert!(validate_config(&c));
@@ -668,6 +680,7 @@ mod tests {
         assert_eq!(c.widgets["system"].appearance.blur_mode, "off");
         assert_eq!(c.widgets["clock"].metrics, vec!["cpu", "memory"]);
         assert_eq!(c.widgets["clock"].source, "builtin:clock");
+        assert_eq!(c.settings.audio_output, "default");
         let mut v = serde_json::to_value(defaults()).unwrap();
         let w = v["widgets"]["system"].as_object_mut().unwrap();
         w.remove("source");
@@ -708,6 +721,13 @@ mod tests {
         assert!(validate_settings(&s).is_err());
         s.catalog_url = "https://raw.githubusercontent.com/a/b/main/index.json".into();
         assert!(validate_settings(&s).is_ok());
+        s.audio_output = "Headphones (2- Arctis 7P+)".into();
+        assert!(validate_settings(&s).is_ok());
+        let long = "x".repeat(201);
+        for bad in ["", long.as_str(), "line\nbreak"] {
+            s.audio_output = bad.into();
+            assert!(validate_settings(&s).is_err(), "{bad:?} should be rejected");
+        }
     }
     #[test]
     fn code_packages_validate_fields_and_permissions() {

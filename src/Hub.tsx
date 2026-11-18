@@ -33,6 +33,7 @@ import {
   installWidget,
   native,
   patchWidget,
+  subscribeAudio,
   reportError,
   uninstallWidget,
   useEngine,
@@ -76,8 +77,14 @@ export function Hub() {
   const [dialog, setDialog] = useState<"reset" | "remove" | null>(null);
   const [saved, setSaved] = useState(false);
   const [notice, setNotice] = useState("");
+
   const widgets = Object.values(config.widgets);
   const widget = selected ? config.widgets[selected] : undefined;
+  // The audio tip watches the music widget open in the editor.
+  const audioWidget =
+    page === "widgets" && widget?.kind === "code" && widget.code.permissions.includes("audio")
+      ? widget.id
+      : null;
   const active = widgets.filter((w) => w.enabled).length;
   const closeMenu = useCallback(() => setMenu(null), []);
   function navigate(p: Page) {
@@ -125,6 +132,7 @@ export function Hub() {
     const t = setTimeout(() => setNotice(""), 3000);
     return () => clearTimeout(t);
   }, [notice]);
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).closest("input,textarea,select,dialog"))
@@ -213,6 +221,7 @@ export function Hub() {
             still<span className="brand-dot">.</span>
           </span>
         </div>
+
         <div className="window-controls">
           <button
             aria-label="Minimize"
@@ -533,6 +542,9 @@ export function Hub() {
           </footer>
         </main>
       </div>
+      {audioWidget && (
+        <AudioTip key={audioWidget} openSettings={() => navigate("settings")} />
+      )}
       <AnimatePresence>
         {(notice || saved) && (
           <motion.div
@@ -604,5 +616,85 @@ export function Hub() {
         </Dialog>
       )}
     </div>
+  );
+}
+
+const hideTipKey = "still-hide-audio-tip";
+/** Widgets whose tip was closed this session. */
+const closedTips = new Set<string>();
+/**
+ * Suggests checking the audio device when a music widget has heard nothing
+ * for a while, which usually means Still is listening to the wrong output.
+ */
+function AudioTip({ openSettings }: { openSettings: () => void }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    let hidden = false;
+    try {
+      hidden = localStorage.getItem(hideTipKey) === "true";
+    } catch {
+      // Storage can be unavailable; the tip just shows.
+    }
+    if (!native || hidden || closedTips.has("session")) return;
+    let heard = false;
+    const timer = window.setTimeout(() => !heard && setVisible(true), 12000);
+    const unsubscribe = subscribeAudio((frame) => {
+      if (frame.peak > 0.02 || frame.bands.some((band) => band > 0.08)) {
+        heard = true;
+        window.clearTimeout(timer);
+        setVisible(false);
+      }
+    });
+    return () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+    };
+  }, []);
+  const close = (forever: boolean) => {
+    setVisible(false);
+    closedTips.add("session");
+    if (forever)
+      try {
+        localStorage.setItem(hideTipKey, "true");
+      } catch {
+        // Not remembered, but closed for this session.
+      }
+  };
+  return (
+    <AnimatePresence>
+      {visible && (
+        <motion.div
+          className="audio-tip"
+          role="status"
+          initial={{ opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 8 }}
+        >
+          <div className="audio-tip-message">
+            <strong>Not hearing anything?</strong>
+            <span>Still might be listening to a different output than your music.</span>
+          </div>
+          <button
+            className="secondary-button"
+            onClick={() => {
+              close(false);
+              openSettings();
+            }}
+          >
+            Choose device
+          </button>
+          <button className="text-button" onClick={() => close(true)}>
+            Don't show again
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Close tip"
+            onClick={() => close(false)}
+          >
+            <X size={15} />
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

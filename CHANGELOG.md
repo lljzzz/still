@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.1
+
+- **Pick which device music widgets listen to.** Settings has a new Audio capture section. If you play music through headphones, a virtual cable or something like Sonar while Windows' default is your speakers, choose that device and visualizers will react to it. The choice is remembered.
+- "Windows default" now follows Windows. Switch outputs or plug in headphones and Still moves with you within a couple of seconds.
+- If the device you picked is unplugged, Still listens to the Windows default until it comes back and tells you once, instead of showing the same error every few seconds.
+- When a music widget is open in the editor and hasn't heard anything for a while, a small tip points you to the device setting. You can turn it off.
+- `scripts/test-app.ps1` starts an isolated copy of the app for the native tests, so they don't trip over a copy of Still you already have open.
+
 ## 0.4.0
 
 The big one: you can now write your own widgets.

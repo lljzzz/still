@@ -58,6 +58,7 @@
       "required": [
         "closeToTray",
         "shortcuts",
+        "audioOutput",
         "catalogUrl"
       ],
       "properties": {
@@ -114,11 +115,17 @@
             }
           }
         },
+        "audioOutput": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "Playback device music widgets listen to, by its Windows name, or \"default\"."
+        },
         "catalogUrl": {
           "type": "string",
           "maxLength": 300,
           "pattern": "^(|https://\\S+|http://(localhost|127\\.0\\.0\\.1)[:/]\\S*)$",
-          "description": "Address of a catalog index.json. Empty means Market shows built-in widgets only."
+          "description": "Address of a catalog index.json. Empty means the official catalog."
         }
       }
     }

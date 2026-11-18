@@ -139,7 +139,7 @@ const actions = ["widgets", "market", "settings", "toggleWidgets", "nextWidget",
 const settings = {
   type: "object",
   additionalProperties: false,
-  required: ["closeToTray", "shortcuts", "catalogUrl"],
+  required: ["closeToTray", "shortcuts", "audioOutput", "catalogUrl"],
   properties: {
     closeToTray: bool,
     shortcuts: {
@@ -150,10 +150,16 @@ const settings = {
         actions.map((k) => [k, { ...str(50), description: "Unique binding including a modifier, or empty to unassign." }]),
       ),
     },
+    audioOutput: {
+      type: "string",
+      minLength: 1,
+      maxLength: 200,
+      description: 'Playback device music widgets listen to, by its Windows name, or "default".',
+    },
     catalogUrl: {
       ...str(300),
       pattern: "^(|https://\\S+|http://(localhost|127\\.0\\.0\\.1)[:/]\\S*)$",
-      description: "Address of a catalog index.json. Empty means Market shows built-in widgets only.",
+      description: "Address of a catalog index.json. Empty means the official catalog.",
     },
   },
 };

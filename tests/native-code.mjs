@@ -1,11 +1,14 @@
 // Native checks for code widgets: sandbox isolation, data delivery and audio.
 // Launch the app with an isolated STILL_DATA_DIR and
-// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9223 first.
+// the DevTools port first: scripts/test-app.ps1 does both.
 import { chromium, expect } from "@playwright/test";
 import fs from "node:fs/promises";
 const out = process.env.QA_OUT ?? "qa/v0.4";
 await fs.mkdir(out, { recursive: true });
-const browser = await chromium.connectOverCDP("http://127.0.0.1:9223");
+const browser = await chromium.connectOverCDP("http://127.0.0.1:9223").catch(() => {
+  console.error("Can't reach the test copy of Still. Start it with scripts/test-app.ps1 first.");
+  process.exit(1);
+});
 const context = browser.contexts()[0];
 const pages = () => context.pages();
 await expect.poll(() => pages().some((p) => !p.url().includes("?")), { timeout: 15000 }).toBe(true);
@@ -88,7 +91,9 @@ await invoke("patch_widget", { id: probeId, patch: { values: { answer: 7 } } });
 await expect.poll(() => frame.evaluate(() => still.values.answer), { timeout: 5000 }).toBe(7);
 
 // Audio: install Music bars from the local catalog and check frames arrive.
-const catalog = await manager.evaluate(() => fetch("http://localhost:1420/registry/index.json").then((r) => r.json()));
+const response = await fetch("http://localhost:1420/registry/index.json");
+if (!response.ok) throw new Error(`The local catalog returned ${response.status}; is npm run dev running?`);
+const catalog = await response.json();
 const bars = catalog.widgets.find((w) => w.id === "music-bars").package;
 const barsId = await invoke("install_widget", { package: bars, source: "catalog:music-bars" });
 await expect.poll(() => pages().some((p) => p.url().includes(`widget=${barsId}`)), { timeout: 10000 }).toBe(true);
@@ -110,6 +115,30 @@ const frames = await barsFrame.evaluate(
     }),
 );
 console.log("audio frames in 3 s", frames);
+
+// Choosing a device: a connected one is used, and one that isn't connected
+// falls back to the Windows default with a single message.
+const countFrames = () =>
+  barsFrame.evaluate(
+    () =>
+      new Promise((resolve) => {
+        let count = 0;
+        const off = still.on("audio", () => count++);
+        setTimeout(() => (off(), resolve(count)), 2500);
+      }),
+  );
+const settings = (await invoke("get_config")).settings;
+const devices = await invoke("list_audio_outputs");
+if (!devices.length) throw new Error("no playback devices listed");
+await invoke("update_settings", { settings: { ...settings, audioOutput: devices[0] } });
+const onDevice = await countFrames();
+await invoke("update_settings", { settings: { ...settings, audioOutput: "Unplugged speakers (test)" } });
+await expect(manager.getByRole("alert")).toContainText("Unplugged speakers (test) isn't available", { timeout: 6000 });
+const onFallback = await countFrames();
+const repeats = await manager.evaluate(() => document.querySelectorAll("[role=alert]").length);
+await invoke("update_settings", { settings });
+console.log("audio devices", { listed: devices.length, framesOnDevice: onDevice, framesOnFallback: onFallback, alerts: repeats });
+if (!onDevice || !onFallback) throw new Error("audio stopped after changing the device");
 await barsWindow.screenshot({ path: `${out}/native-music-bars.png` });
 await overlay.screenshot({ path: `${out}/native-probe.png` });
 await manager.screenshot({ path: `${out}/native-library-code.png` });
