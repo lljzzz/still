@@ -1,0 +1,9 @@
+node_modules/
+dist/
+src-tauri/target/
+test-results/
+*.tsbuildinfo
+# Screenshots from test runs can include your own desktop.
+qa/
+# A local checkout of github.com/lljzzz/still-widgets for testing.
+registry/

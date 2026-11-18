@@ -1,0 +1,592 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://still.local/schema/widget-v3.json",
+  "title": "Still configuration v3",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schemaVersion",
+    "widgets",
+    "fonts",
+    "settings"
+  ],
+  "properties": {
+    "schemaVersion": {
+      "const": 3
+    },
+    "widgets": {
+      "type": "object",
+      "maxProperties": 64,
+      "propertyNames": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9-]{1,64}$"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/widget"
+      },
+      "description": "Each key must equal the widget id; checked by the engine."
+    },
+    "fonts": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "family",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,64}$"
+          },
+          "family": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "closeToTray",
+        "shortcuts",
+        "catalogUrl"
+      ],
+      "properties": {
+        "closeToTray": {
+          "type": "boolean"
+        },
+        "shortcuts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "widgets",
+            "market",
+            "settings",
+            "toggleWidgets",
+            "nextWidget",
+            "previousWidget",
+            "widgetMenu"
+          ],
+          "properties": {
+            "widgets": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "market": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "settings": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "toggleWidgets": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "nextWidget": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "previousWidget": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            },
+            "widgetMenu": {
+              "type": "string",
+              "maxLength": 50,
+              "description": "Unique binding including a modifier, or empty to unassign."
+            }
+          }
+        },
+        "catalogUrl": {
+          "type": "string",
+          "maxLength": 300,
+          "pattern": "^(|https://\\S+|http://(localhost|127\\.0\\.0\\.1)[:/]\\S*)$",
+          "description": "Address of a catalog index.json. Empty means Market shows built-in widgets only."
+        }
+      }
+    }
+  },
+  "$defs": {
+    "appearance": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "accent": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "background": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "textColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "opacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "blur": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 40,
+          "description": "Wallpaper blur strength in px."
+        },
+        "blurMode": {
+          "enum": [
+            "off",
+            "wallpaper",
+            "acrylic"
+          ]
+        },
+        "radius": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 48
+        },
+        "font": {
+          "type": "string",
+          "pattern": "^(Manrope|DM Sans|Consolas|font-[A-Za-z0-9-]+)$"
+        },
+        "scale": {
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "animations": {
+          "type": "boolean"
+        },
+        "borderWidth": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 4
+        },
+        "borderColor": {
+          "type": "string",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "borderOpacity": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "align": {
+          "enum": [
+            "left",
+            "center",
+            "right"
+          ]
+        },
+        "fontWeight": {
+          "type": "integer",
+          "minimum": 100,
+          "maximum": 900
+        },
+        "padding": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 64
+        },
+        "mutedOpacity": {
+          "type": "number",
+          "minimum": 0.2,
+          "maximum": 1
+        },
+        "textShadow": {
+          "type": "boolean"
+        },
+        "markers": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "accent",
+        "background",
+        "textColor",
+        "opacity",
+        "blur",
+        "blurMode",
+        "radius",
+        "font",
+        "scale",
+        "animations",
+        "borderWidth",
+        "borderColor",
+        "borderOpacity",
+        "align",
+        "fontWeight",
+        "padding",
+        "mutedOpacity",
+        "textShadow",
+        "markers"
+      ]
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "text",
+            "time",
+            "date",
+            "cpu",
+            "memory",
+            "swap",
+            "disk",
+            "network",
+            "uptime"
+          ]
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "size": {
+          "type": "number",
+          "minimum": 8,
+          "maximum": 96,
+          "default": 18
+        }
+      }
+    },
+    "widget": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,64}$"
+        },
+        "kind": {
+          "enum": [
+            "clock",
+            "system",
+            "custom",
+            "code"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "maxLength": 80,
+          "minLength": 1
+        },
+        "author": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "appearance": {
+          "$ref": "#/$defs/appearance"
+        },
+        "blocks": {
+          "type": "array",
+          "maxItems": 12,
+          "items": {
+            "$ref": "#/$defs/block"
+          }
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 120,
+          "pattern": "^[A-Za-z0-9_:.-]*$"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "clickThrough": {
+          "type": "boolean"
+        },
+        "alwaysOnTop": {
+          "type": "boolean"
+        },
+        "x": {
+          "type": "number",
+          "minimum": -20000,
+          "maximum": 20000
+        },
+        "y": {
+          "type": "number",
+          "minimum": -20000,
+          "maximum": 20000
+        },
+        "width": {
+          "type": "number",
+          "minimum": 120,
+          "maximum": 1600
+        },
+        "height": {
+          "type": "number",
+          "minimum": 60,
+          "maximum": 1200
+        },
+        "showSeconds": {
+          "type": "boolean"
+        },
+        "hour24": {
+          "type": "boolean"
+        },
+        "showDay": {
+          "type": "boolean"
+        },
+        "showDate": {
+          "type": "boolean"
+        },
+        "secondsBar": {
+          "type": "boolean"
+        },
+        "dateFormat": {
+          "enum": [
+            "long",
+            "medium",
+            "short",
+            "numeric",
+            "iso"
+          ]
+        },
+        "leadingZero": {
+          "type": "boolean"
+        },
+        "metrics": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 7,
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "cpu",
+              "cores",
+              "memory",
+              "swap",
+              "disk",
+              "network",
+              "uptime"
+            ]
+          }
+        },
+        "meterStyle": {
+          "enum": [
+            "bars",
+            "rings",
+            "graph",
+            "text"
+          ]
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "showTitle": {
+          "type": "boolean"
+        },
+        "showDetails": {
+          "type": "boolean"
+        },
+        "disk": {
+          "type": "string",
+          "maxLength": 64,
+          "description": "Mount point such as C:\\. Empty means the system drive."
+        },
+        "code": {
+          "$ref": "#/$defs/code"
+        },
+        "values": {
+          "type": "object",
+          "maxProperties": 24,
+          "propertyNames": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+          },
+          "additionalProperties": {
+            "type": [
+              "number",
+              "string",
+              "boolean"
+            ]
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "custom"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "blocks"
+            ],
+            "properties": {
+              "blocks": {
+                "minItems": 1
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "code"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "code"
+            ]
+          }
+        }
+      ],
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "author",
+        "description",
+        "appearance",
+        "blocks",
+        "source",
+        "enabled",
+        "clickThrough",
+        "alwaysOnTop",
+        "x",
+        "y",
+        "width",
+        "height",
+        "showSeconds",
+        "hour24",
+        "showDay",
+        "showDate",
+        "secondsBar",
+        "dateFormat",
+        "leadingZero",
+        "metrics",
+        "meterStyle",
+        "title",
+        "showTitle",
+        "showDetails",
+        "disk",
+        "code",
+        "values"
+      ]
+    },
+    "code": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "HTML, CSS and JavaScript run in a sandbox without network, file or app access. Up to 128 KB in total.",
+      "properties": {
+        "html": {
+          "type": "string"
+        },
+        "css": {
+          "type": "string"
+        },
+        "js": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "array",
+          "maxItems": 24,
+          "items": {
+            "$ref": "#/$defs/field"
+          }
+        },
+        "permissions": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "enum": [
+              "audio",
+              "metrics"
+            ]
+          }
+        }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "key",
+        "label",
+        "type",
+        "default"
+      ],
+      "properties": {
+        "key": {
+          "type": "string",
+          "pattern": "^[A-Za-z][A-Za-z0-9_]{0,31}$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "type": {
+          "enum": [
+            "number",
+            "color",
+            "toggle",
+            "text",
+            "select"
+          ]
+        },
+        "default": {
+          "type": [
+            "number",
+            "string",
+            "boolean"
+          ],
+          "description": "Must match the type; a select default must be one of its options."
+        },
+        "min": {
+          "type": "number"
+        },
+        "max": {
+          "type": "number"
+        },
+        "step": {
+          "type": "number"
+        },
+        "options": {
+          "type": "array",
+          "maxItems": 20,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          }
+        }
+      }
+    }
+  }
+}

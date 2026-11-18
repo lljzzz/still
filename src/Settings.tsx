@@ -1,0 +1,264 @@
+import { useEffect, useRef, useState } from "react";
+import { Upload, Trash2, RotateCcw } from "lucide-react";
+import { ToggleRow } from "./components";
+import {
+  command,
+  defaultCatalogUrl,
+  devCatalogUrl,
+  importFont,
+  removeFont,
+  reportError,
+  saveSettings,
+  useEngine,
+} from "./engine";
+import { defaultSettings, shortcutFromEvent } from "./model";
+export const shortcutLabels: Record<string, string> = {
+  widgets: "My widgets",
+  market: "Market",
+  settings: "Settings",
+  toggleWidgets: "Show / hide all widgets",
+  nextWidget: "Next widget",
+  previousWidget: "Previous widget",
+  widgetMenu: "Widget context menu",
+};
+export function SettingsPage() {
+  const { config } = useEngine();
+  const [recording, setRecording] = useState<string | null>(null);
+  const file = useRef<HTMLInputElement>(null);
+  return (
+    <div className="settings-page">
+      <header className="page-heading">
+        <h1>Settings</h1>
+      </header>
+      <div className="settings-grid">
+        <section className="settings-group">
+          <h2>General</h2>
+          <ToggleRow
+            label="Keep widgets running when the editor closes"
+            checked={config.settings.closeToTray}
+            onChange={() =>
+              void saveSettings({
+                ...config.settings,
+                closeToTray: !config.settings.closeToTray,
+              })
+            }
+          />
+          <div className="settings-actions">
+            <button
+              className="secondary-button"
+              onClick={() => void command("reset_positions")}
+            >
+              Bring widgets into view
+            </button>
+            <button
+              className="secondary-button"
+              onClick={() => void command("quit")}
+            >
+              Quit Still
+            </button>
+          </div>
+        </section>
+        <CatalogSettings />
+        <section className="settings-group shortcuts-group">
+          <div className="group-heading">
+            <div>
+              <h2>Keyboard shortcuts</h2>
+              <p>
+                Click a shortcut, then press a new combination. Backspace clears
+                it.
+              </p>
+            </div>
+            <button
+              className="icon-button"
+              aria-label="Reset shortcuts"
+              title="Reset shortcuts"
+              onClick={() =>
+                void saveSettings({
+                  ...config.settings,
+                  shortcuts: { ...defaultSettings.shortcuts },
+                })
+              }
+            >
+              <RotateCcw size={15} />
+            </button>
+          </div>
+          <div className="shortcut-scope">
+            Shortcuts work while a Still window is focused.
+          </div>
+          {Object.entries(shortcutLabels).map(([key, label]) => (
+            <label className="shortcut-setting" key={key}>
+              <span>{label}</span>
+              <input
+                aria-label={`${label} shortcut`}
+                readOnly
+                data-shortcut-recorder
+                value={
+                  recording === key
+                    ? "Press keys…"
+                    : config.settings.shortcuts[key] || "Unassigned"
+                }
+                onFocus={() => setRecording(key)}
+                onBlur={() => setRecording(null)}
+                onKeyDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  if (e.key === "Escape") {
+                    setRecording(null);
+                    e.currentTarget.blur();
+                    return;
+                  }
+                  const binding =
+                    e.key === "Backspace" ? "" : shortcutFromEvent(e);
+                  if (binding && !binding.includes("+")) return;
+                  if (["Alt+F4", "Ctrl+Alt+Delete"].includes(binding)) {
+                    reportError("That combination is reserved by Windows.");
+                    return;
+                  }
+                  if (!binding && e.key !== "Backspace") return;
+                  void saveSettings({
+                    ...config.settings,
+                    shortcuts: { ...config.settings.shortcuts, [key]: binding },
+                  });
+                  setRecording(null);
+                  e.currentTarget.blur();
+                }}
+              />
+            </label>
+          ))}
+        </section>
+        <section className="settings-group fonts-group">
+          <div className="group-heading">
+            <div>
+              <h2>Imported fonts</h2>
+              <p>TTF, OTF, WOFF or WOFF2, up to 8 MB.</p>
+            </div>
+            <button
+              className="secondary-button"
+              onClick={() => file.current?.click()}
+            >
+              <Upload size={14} />
+              Import font
+            </button>
+          </div>
+          <input
+            className="file-input"
+            type="file"
+            ref={file}
+            accept=".ttf,.otf,.woff,.woff2"
+            aria-label="Settings font file"
+            onChange={async (e) => {
+              const f = e.target.files?.[0];
+              if (f) {
+                try {
+                  await importFont(f);
+                } catch (error) {
+                  reportError(error);
+                }
+              }
+              e.target.value = "";
+            }}
+          />
+          {config.fonts.length ? (
+            config.fonts.map((font) => {
+              const count = Object.values(config.widgets).filter(
+                (w) => w.appearance.font === font.family,
+              ).length;
+              return (
+                <div className="font-row" key={font.id}>
+                  <div>
+                    <span style={{ fontFamily: font.family }}>{font.name}</span>
+                    <small>
+                      {count
+                        ? `Used by ${count} widget${count === 1 ? "" : "s"}`
+                        : "Not in use"}
+                    </small>
+                  </div>
+                  <button
+                    className="icon-button"
+                    aria-label={`Remove ${font.name}`}
+                    title={
+                      count
+                        ? "Change the font on its widgets first"
+                        : "Remove font"
+                    }
+                    disabled={count > 0}
+                    onClick={() => void removeFont(font.id)}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                </div>
+              );
+            })
+          ) : (
+            <p className="empty-fonts">No imported fonts.</p>
+          )}
+        </section>
+        <section className="settings-group about-group">
+          <h2>About Still</h2>
+          <p>A desktop widget manager.</p>
+          <span className="about-version">Version {__APP_VERSION__}</span>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function CatalogSettings() {
+  const { config } = useEngine();
+  const saved = config.settings.catalogUrl;
+  const [draft, setDraft] = useState(saved);
+  useEffect(() => setDraft(saved), [saved]);
+  const value = draft.trim();
+  const invalid =
+    !!value &&
+    !/^https:\/\/\S+$/.test(value) &&
+    !/^http:\/\/(localhost|127\.0\.0\.1)[:/]\S*$/.test(value);
+  return (
+    <section className="settings-group catalog-group">
+      <h2>Widget catalog</h2>
+      <p>
+        Market lists widgets from the Still catalog on GitHub. To use a
+        different catalog, paste the address of its index.json here.
+      </p>
+      <form
+        className="catalog-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!invalid)
+            void saveSettings({ ...config.settings, catalogUrl: value });
+        }}
+      >
+        <input
+          aria-label="Catalog address"
+          placeholder={defaultCatalogUrl}
+          value={draft}
+          spellCheck={false}
+          onChange={(e) => setDraft(e.target.value)}
+          aria-invalid={invalid}
+        />
+        <button
+          className="secondary-button"
+          type="submit"
+          disabled={invalid || value === saved}
+        >
+          Save
+        </button>
+      </form>
+      {invalid ? (
+        <p className="field-help error">The address must start with https://</p>
+      ) : !saved && devCatalogUrl ? (
+        <p className="field-help">
+          Development build: Market reads the local registry folder until an
+          address is saved.
+        </p>
+      ) : saved ? (
+        <button
+          className="text-button"
+          onClick={() => void saveSettings({ ...config.settings, catalogUrl: "" })}
+        >
+          Use the Still catalog again
+        </button>
+      ) : null}
+    </section>
+  );
+}

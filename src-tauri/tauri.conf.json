@@ -1,0 +1,52 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Still",
+  "version": "0.4.0",
+  "identifier": "studio.still.desktop",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://localhost:1420",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Still",
+        "width": 1220,
+        "height": 820,
+        "minWidth": 960,
+        "minHeight": 680,
+        "center": true,
+        "visible": false,
+        "decorations": false,
+        "backgroundColor": "#191c19"
+      },
+      {
+        "label": "splash",
+        "title": "Still · Starting",
+        "url": "index.html?view=splash",
+        "width": 420,
+        "height": 300,
+        "center": true,
+        "resizable": false,
+        "decorations": false,
+        "transparent": true,
+        "shadow": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; font-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost https: http://localhost:1420 ws://localhost:1420; frame-src http://stillcode.localhost stillcode:"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico", "icons/icon.png"],
+    "shortDescription": "Desktop widget manager",
+    "category": "Utility"
+  }
+}
