@@ -6,6 +6,8 @@ Think Rainmeter, but you change things with sliders instead of editing config fi
 
 **[Download the latest release](https://github.com/lljzzz/still/releases/latest)** (Windows 10/11, needs the WebView2 runtime, which most PCs already have).
 
+Use the installer (`Still-x.y.z-Setup.exe`) and Still keeps itself up to date. It checks when it starts and every hour, downloads new versions in the background, and installs them the next time it starts. You can turn that off in **Settings → Updates**. The standalone `Still.exe` works too, but it can only tell you when there's a new version.
+
 ## What you get
 
 - **Widgets that live on your desktop.** Drag them anywhere, resize from any edge, right-click for click-through, always-on-top or hiding. Each one runs in its own lightweight window.
@@ -87,6 +89,17 @@ node tests/hub.mjs                                # drives the manager in a brow
 
 If you clone [still-widgets](https://github.com/lljzzz/still-widgets) into a `registry` folder here, the dev build's Market reads that instead of the published catalog, which is handy for testing new widgets. `npm run schema` regenerates the JSON schemas after you change the widget format.
 
+### Releasing
+
+Bump the version in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json`, add a section for it to `CHANGELOG.md`, commit and push. Then:
+
+```powershell
+node scripts/release.mjs            # build and sign into ./release, to check first
+node scripts/release.mjs --publish  # same, then create the GitHub release
+```
+
+The script signs the installer with the key in `%USERPROFILE%\.tauri\still-updater.key` and uploads a `latest.json` next to it. That file is what installed copies read to find updates, and they refuse anything that isn't signed with that key. **Back the key up.** If it's lost, existing installs can't be updated anymore and people would have to reinstall by hand. Never commit it.
+
 ### Where things are
 
 | Path | What's in it |
@@ -96,6 +109,7 @@ If you clone [still-widgets](https://github.com/lljzzz/still-widgets) into a `re
 | `src-tauri/src/audio.rs` | Loopback audio capture and the spectrum analysis |
 | `src-tauri/src/wallpaper.rs` | Reads your wallpaper for the adjustable blur |
 | `src-tauri/src/surface.rs` | Acrylic and rounded window corners |
+| `src-tauri/src/updates.rs` | Update checks, downloads and installing |
 | `src/Hub.tsx`, `Inspector.tsx`, `Market.tsx`, `Settings.tsx` | The manager window |
 | `src/CodeStudio.tsx`, `src/code.ts` | The code editor and the sandbox runtime |
 | `src/widgets.tsx` | How every widget type is drawn |

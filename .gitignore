@@ -7,3 +7,5 @@ test-results/
 qa/
 # A local checkout of github.com/lljzzz/still-widgets for testing.
 registry/
+# Built release files (scripts/release.mjs).
+release/

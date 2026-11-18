@@ -500,3 +500,43 @@ export async function fontFaces(family: string) {
   );
   return { family, faces };
 }
+
+export interface UpdateStatus {
+  state: "idle" | "checking" | "current" | "downloading" | "ready" | "available" | "error";
+  current: string;
+  version: string | null;
+  notes: string | null;
+  /** False for the standalone Still.exe, which can't update itself. */
+  installed: boolean;
+  error: string | null;
+  checkedAt: number | null;
+}
+let updates: UpdateStatus | null = null;
+const updateListeners = new Set<() => void>();
+let updatesReady: Promise<void> | undefined;
+function watchUpdates() {
+  if (updatesReady || !native) return;
+  updatesReady = (async () => {
+    await listen<UpdateStatus>("update-status", (e) => {
+      updates = e.payload;
+      updateListeners.forEach((fn) => fn());
+    });
+    updates = await invoke<UpdateStatus>("update_status");
+    updateListeners.forEach((fn) => fn());
+  })().catch(reportError);
+}
+export function useUpdates() {
+  const [, render] = useState(0);
+  useEffect(() => {
+    const cb = () => render((n) => n + 1);
+    updateListeners.add(cb);
+    watchUpdates();
+    return () => {
+      updateListeners.delete(cb);
+    };
+  }, []);
+  return updates;
+}
+export const checkForUpdates = () => command<UpdateStatus>("check_for_updates");
+export const installUpdate = () => command("install_update");
+export const openReleases = () => command("open_releases");

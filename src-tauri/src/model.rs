@@ -204,6 +204,8 @@ pub struct FontAsset {
 #[serde(rename_all = "camelCase", default, deny_unknown_fields)]
 pub struct Settings {
     pub close_to_tray: bool,
+    /// Check for, download and install updates without asking.
+    pub auto_update: bool,
     pub shortcuts: BTreeMap<String, String>,
     /// Playback device that music widgets listen to, by its Windows name,
     /// or "default" to follow the Windows default output.
@@ -215,6 +217,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             close_to_tray: true,
+            auto_update: true,
             audio_output: "default".into(),
             shortcuts: [
                 ("widgets", "Ctrl+1"),
@@ -673,6 +676,7 @@ mod tests {
             .remove("blurMode");
         v["settings"].as_object_mut().unwrap().remove("catalogUrl");
         v["settings"].as_object_mut().unwrap().remove("audioOutput");
+        v["settings"].as_object_mut().unwrap().remove("autoUpdate");
         migrate_config_value(&mut v);
         let c: Config = serde_json::from_value(v).unwrap();
         assert!(validate_config(&c));
@@ -681,6 +685,7 @@ mod tests {
         assert_eq!(c.widgets["clock"].metrics, vec!["cpu", "memory"]);
         assert_eq!(c.widgets["clock"].source, "builtin:clock");
         assert_eq!(c.settings.audio_output, "default");
+        assert!(c.settings.auto_update, "updates are on for upgraded profiles");
         let mut v = serde_json::to_value(defaults()).unwrap();
         let w = v["widgets"]["system"].as_object_mut().unwrap();
         w.remove("source");

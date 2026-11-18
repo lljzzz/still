@@ -139,9 +139,10 @@ const actions = ["widgets", "market", "settings", "toggleWidgets", "nextWidget",
 const settings = {
   type: "object",
   additionalProperties: false,
-  required: ["closeToTray", "shortcuts", "audioOutput", "catalogUrl"],
+  required: ["closeToTray", "autoUpdate", "shortcuts", "audioOutput", "catalogUrl"],
   properties: {
     closeToTray: bool,
+    autoUpdate: { ...bool, description: "Download updates in the background and install them when Still starts." },
     shortcuts: {
       type: "object",
       additionalProperties: false,

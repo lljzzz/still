@@ -57,6 +57,7 @@
       "additionalProperties": false,
       "required": [
         "closeToTray",
+        "autoUpdate",
         "shortcuts",
         "audioOutput",
         "catalogUrl"
@@ -64,6 +65,10 @@
       "properties": {
         "closeToTray": {
           "type": "boolean"
+        },
+        "autoUpdate": {
+          "type": "boolean",
+          "description": "Download updates in the background and install them when Still starts."
         },
         "shortcuts": {
           "type": "object",

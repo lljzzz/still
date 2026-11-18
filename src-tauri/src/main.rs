@@ -2,6 +2,7 @@
 mod audio;
 mod model;
 mod surface;
+mod updates;
 mod wallpaper;
 use model::*;
 use serde::Serialize;
@@ -17,7 +18,7 @@ use sysinfo::{DiskRefreshKind, Disks, Networks, System};
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
+    Emitter, Listener, Manager, State, WebviewUrl, WebviewWindowBuilder,
 };
 struct Engine {
     config: Mutex<Config>,
@@ -450,6 +451,31 @@ async fn get_wallpaper() -> Result<tauri::ipc::Response, String> {
     Ok(tauri::ipc::Response::new(wallpaper::read()?))
 }
 #[tauri::command]
+fn update_status(updates: State<updates::Updates>) -> updates::UpdateStatus {
+    updates.status()
+}
+#[tauri::command]
+async fn check_for_updates(app: tauri::AppHandle) -> updates::UpdateStatus {
+    updates::check(app, false, true, save_before_exit).await
+}
+#[tauri::command]
+fn install_update(app: tauri::AppHandle) -> Result<(), String> {
+    updates::install(&app)
+}
+#[tauri::command]
+fn open_releases() -> Result<(), String> {
+    // A fixed address; nothing from the page or a widget reaches this.
+    std::process::Command::new("explorer")
+        .arg(updates::RELEASES_URL)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+/// The installer closes Still without the usual exit path, so save first.
+fn save_before_exit(app: &tauri::AppHandle) {
+    let _ = persist(&app.state::<Engine>());
+}
+#[tauri::command]
 fn finish_startup(app: tauri::AppHandle) {
     std::thread::spawn(move || {
         let duration = std::env::var("STILL_SPLASH_HOLD_MS")
@@ -492,6 +518,7 @@ fn close_manager(app: tauri::AppHandle) {
 }
 fn main() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .register_uri_scheme_protocol("stillcode", |ctx, request| {
             let token = request.uri().path().trim_start_matches('/').to_string();
             let documents = ctx.app_handle().state::<CodeDocuments>();
@@ -527,6 +554,10 @@ fn main() {
             get_wallpaper,
             stage_code,
             audio_subscribe,
+            update_status,
+            check_for_updates,
+            install_update,
+            open_releases,
             quit,
             close_manager
         ])
@@ -562,6 +593,12 @@ fn main() {
             app.manage(LatestMetrics(Mutex::new(Metrics::default())));
             app.manage(CodeDocuments::default());
             app.manage(audio::AudioDemand::default());
+            app.manage(updates::Updates::new(app.handle()));
+            updates::spawn(
+                app.handle().clone(),
+                |app| app.state::<Engine>().config.lock().unwrap().settings.auto_update,
+                save_before_exit,
+            );
             audio::spawn(
                 app.handle().clone(),
                 |app| {
@@ -584,8 +621,22 @@ fn main() {
             let show = MenuItem::with_id(app, "show", "Open Still", true, None::<&str>)?;
             let recover =
                 MenuItem::with_id(app, "recover", "Make widgets clickable", true, None::<&str>)?;
+            let update_item =
+                MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Quit Still", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&show, &recover, &quit_item])?;
+            let menu = Menu::with_items(app, &[&show, &recover, &update_item, &quit_item])?;
+            // The tray item turns into "Restart to update" once a download is ready.
+            let tray_update = update_item.clone();
+            app.listen_any("update-status", move |event| {
+                if let Ok(status) = serde_json::from_str::<serde_json::Value>(event.payload()) {
+                    let label = match (status["state"].as_str(), status["version"].as_str()) {
+                        (Some("ready"), Some(v)) => format!("Restart to update to {v}"),
+                        (Some("available"), Some(v)) => format!("Get Still {v}"),
+                        _ => "Check for updates".into(),
+                    };
+                    let _ = tray_update.set_text(label);
+                }
+            });
             TrayIconBuilder::new()
                 .icon(tauri::image::Image::from_bytes(include_bytes!(
                     "../icons/icon.png"
@@ -618,6 +669,26 @@ fn main() {
                                     serde_json::json!({"clickThrough":false}),
                                 )
                                 .await;
+                            }
+                        });
+                    }
+                    "update" => {
+                        let h = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let status = h.state::<updates::Updates>().status();
+                            match (status.state.as_str(), status.installed) {
+                                ("ready", _) => {
+                                    if let Err(e) = updates::install(&h) {
+                                        let _ = h.emit("engine-error", e);
+                                    }
+                                }
+                                ("available", false) => {
+                                    let _ = open_releases();
+                                }
+                                _ => {
+                                    let _ = open_editor(h.clone(), None).await;
+                                    updates::check(h, false, true, save_before_exit).await;
+                                }
                             }
                         });
                     }

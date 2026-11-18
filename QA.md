@@ -21,14 +21,16 @@ The script gives the test copy its own settings and WebView2 folders, so it can'
 
 Quit the test copy from its tray icon between runs.
 
+**Updates.** Release builds only talk to GitHub, so updates are tested with a debug build, which also accepts `STILL_UPDATE_URL` (a local `latest.json`) and `STILL_UPDATE_FORCE` (treat any version as newer, and act as if installed). Build with `node scripts/release.mjs`, serve a folder containing the installer and a `latest.json` that points at it, then start the debug build with both variables plus the ones `test-app.ps1` sets. Within a few seconds it should download, verify, run the installer and exit, and the installed Still should start again. Then flip one byte in the served installer and start it again: it must report a failed signature check and leave the installed copy alone. Careful: the first test really installs that build over your installed Still.
+
 **Looking at it.** Some things only show up by eye, so before a release it's worth checking: switches line up, nothing in the editor scrolls that shouldn't, wallpaper blur lines up with the real wallpaper at a low strength (it should look like the widget isn't there), and a music widget moves when something's playing.
 
-## Last run (0.4.1, 18 Nov 2026)
+## Last run (0.5.0, 18 Nov 2026)
 
 On Windows 11 with a 3440×1440 screen at 100% scale, everything above passed.
 
+- Updates: the debug build found the local update, checked its signature, ran the installer and exited. The installed Still went from 0.4.1 to 0.5.0 and restarted on its own, keeping its profile. With one byte of the installer changed, the download was rejected ("didn't pass the signature check") and the installed copy wasn't touched.
 - The sandbox probe couldn't call the app, read the parent page or storage, navigate, or fetch anything.
-- Audio kept arriving after switching to a specific device and after switching to one that doesn't exist. The missing device produced exactly one message, and Still fell back to the Windows default.
-- The device list showed all 15 playback devices on the test machine, including virtual ones (VB-Cable, Sonar, NGENUITY).
+- Audio kept arriving after switching to a specific device and to one that doesn't exist; the missing device produced one message and Still fell back to the Windows default.
 
 Not tested yet: monitors with different scaling, per-monitor wallpapers, slideshow wallpapers over time, sleep and resume, running for days, and macOS or Linux.

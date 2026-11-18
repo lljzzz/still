@@ -34,7 +34,10 @@ import {
   native,
   patchWidget,
   subscribeAudio,
+  installUpdate,
+  openReleases,
   reportError,
+  useUpdates,
   uninstallWidget,
   useEngine,
 } from "./engine";
@@ -545,6 +548,7 @@ export function Hub() {
       {audioWidget && (
         <AudioTip key={audioWidget} openSettings={() => navigate("settings")} />
       )}
+      <UpdateBanner />
       <AnimatePresence>
         {(notice || saved) && (
           <motion.div
@@ -690,6 +694,48 @@ function AudioTip({ openSettings }: { openSettings: () => void }) {
             className="icon-button"
             aria-label="Close tip"
             onClick={() => close(false)}
+          >
+            <X size={15} />
+          </button>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+/** Shown once a new version is downloaded, or for the standalone exe once one is out. */
+function UpdateBanner() {
+  const status = useUpdates();
+  const [hidden, setHidden] = useState<string | null>(null);
+  const show =
+    status?.version &&
+    hidden !== status.version &&
+    (status.state === "ready" || (status.state === "available" && !status.installed));
+  return (
+    <AnimatePresence>
+      {show && (
+        <motion.div
+          className="update-banner"
+          role="status"
+          initial={{ opacity: 0, y: -8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -8 }}
+        >
+          <span>
+            {status.state === "ready"
+              ? `Still ${status.version} is ready. It installs the next time Still starts.`
+              : `Still ${status.version} is out.`}
+          </span>
+          <button
+            className="primary-button"
+            onClick={() => void (status.state === "ready" ? installUpdate() : openReleases())}
+          >
+            {status.state === "ready" ? "Restart now" : "Download"}
+          </button>
+          <button
+            className="icon-button"
+            aria-label="Hide update notice"
+            onClick={() => setHidden(status.version)}
           >
             <X size={15} />
           </button>

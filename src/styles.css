@@ -2887,3 +2887,24 @@ kbd {
 .audio-tip .text-button {
   white-space: nowrap;
 }
+
+/* ---------- updates ---------- */
+.update-banner {
+  position: fixed;
+  top: 72px;
+  right: 24px;
+  z-index: 140;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 260px);
+  padding: 8px 8px 8px 16px;
+  border: 1px solid #596e45;
+  border-radius: 6px;
+  background: #26301f;
+  box-shadow: 0 10px 30px #0004;
+  font-size: 12px;
+}
+.updates-group .toggle-row {
+  margin-top: 16px;
+}

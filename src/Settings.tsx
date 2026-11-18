@@ -3,8 +3,12 @@ import { Upload, Trash2, RotateCcw } from "lucide-react";
 import { ToggleRow } from "./components";
 import {
   command,
+  checkForUpdates,
   defaultCatalogUrl,
   devCatalogUrl,
+  installUpdate,
+  openReleases,
+  useUpdates,
   importFont,
   native,
   removeFont,
@@ -59,6 +63,7 @@ export function SettingsPage() {
             </button>
           </div>
         </section>
+        <UpdateSettings />
         <CatalogSettings />
         <AudioSettings />
         <section className="settings-group shortcuts-group">
@@ -322,6 +327,71 @@ function AudioSettings() {
       {!native && (
         <p className="field-help">The browser preview can't list devices.</p>
       )}
+    </section>
+  );
+}
+
+function since(ms: number) {
+  const minutes = Math.round((Date.now() - ms) / 60000);
+  return minutes < 1 ? "just now" : minutes < 60 ? `${minutes} min ago` : `${Math.round(minutes / 60)} h ago`;
+}
+
+function UpdateSettings() {
+  const { config } = useEngine();
+  const status = useUpdates();
+  const busy = status?.state === "checking" || status?.state === "downloading";
+  const line = !native
+    ? "Updates are handled by the desktop app."
+    : !status
+      ? ""
+      : status.state === "checking"
+        ? "Checking for updates…"
+        : status.state === "downloading"
+          ? `Downloading Still ${status.version}…`
+          : status.state === "ready"
+            ? `Still ${status.version} is downloaded and installs when you restart.`
+            : status.state === "available"
+              ? status.installed
+                ? `Still ${status.version} is available.`
+                : `Still ${status.version} is out. This copy runs without installing, so it can't update itself; get the installer to have updates install automatically.`
+              : status.state === "error"
+                ? (status.error ?? "The update check failed.")
+                : status.state === "current"
+                  ? `You're up to date${status.checkedAt ? ` (checked ${since(status.checkedAt)})` : ""}.`
+                  : "";
+  return (
+    <section className="settings-group updates-group">
+      <h2>Updates</h2>
+      <p>
+        Version {__APP_VERSION__}. {line}
+      </p>
+      <ToggleRow
+        label="Install updates automatically"
+        detail="Still checks every hour, downloads new versions in the background and installs them when it starts."
+        checked={config.settings.autoUpdate}
+        onChange={() =>
+          void saveSettings({ ...config.settings, autoUpdate: !config.settings.autoUpdate })
+        }
+      />
+      <div className="settings-actions">
+        {status?.state === "ready" ? (
+          <button className="primary-button" onClick={() => void installUpdate()}>
+            Restart to update
+          </button>
+        ) : status?.state === "available" && !status.installed ? (
+          <button className="primary-button" onClick={() => void openReleases()}>
+            Download Still {status.version}
+          </button>
+        ) : (
+          <button
+            className="secondary-button"
+            disabled={!native || busy}
+            onClick={() => void checkForUpdates()}
+          >
+            {status?.state === "available" ? "Download and install" : "Check now"}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

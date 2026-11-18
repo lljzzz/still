@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- **Automatic updates.** The installed version of Still checks GitHub when it starts and every hour after that. New versions download in the background; if one turns up right after launch it installs straight away, otherwise it waits until you click Restart now or start Still again. You can turn this off in Settings → Updates, or check by hand there or from the tray icon.
+- Every update is checked against a signing key before it's installed, so a tampered download is rejected.
+- The standalone Still.exe can't replace itself, so it just tells you when a new version is out and links to the download. Use the installer if you want updates to happen on their own.
+
 ## 0.4.1
 
 - **Pick which device music widgets listen to.** Settings has a new Audio capture section. If you play music through headphones, a virtual cable or something like Sonar while Windows' default is your speakers, choose that device and visualizers will react to it. The choice is remembered.

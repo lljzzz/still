@@ -116,6 +116,7 @@ export interface FontAsset {
 }
 export interface Settings {
   closeToTray: boolean;
+  autoUpdate: boolean;
   shortcuts: Record<string, string>;
   catalogUrl: string;
   audioOutput: string;
@@ -277,6 +278,7 @@ export const defaultOptions: WidgetOptions = {
 };
 export const defaultSettings: Settings = {
   closeToTray: true,
+  autoUpdate: true,
   shortcuts: {
     widgets: "Ctrl+1",
     market: "Ctrl+2",
