@@ -2,8 +2,6 @@
 
 ## 0.6.0
 
-This one is about making Still a real replacement for a Rainmeter desktop: small widgets you arrange into one look, your music on the desktop, and widgets that don't vanish when you show the desktop.
-
 - **Widgets stay up when you show the desktop.** Win+D or the corner of the taskbar used to hide them along with your windows. Now they stay on the desktop and drop back behind your apps as soon as you switch to one.
 - **Now playing.** Code widgets can read what's playing in Spotify, a browser or any other player that shows up in Windows' media controls: the title, artist, album, album art, how far in you are and how long the song is. If you have two players going, the widget sticks with the one it's showing.
 - **Control your music from the desktop.** In the new Now playing widget, click the song to play or pause, click the progress line to jump, or turn on previous, play and next buttons. Widgets need a separate Playback control permission for this, so one that only reads what's playing can't pause your music.
