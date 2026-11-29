@@ -3,11 +3,7 @@ dist/
 src-tauri/target/
 test-results/
 *.tsbuildinfo
-# Screenshots from test runs can include your own desktop.
 qa/
-# A local checkout of github.com/lljzzz/still-widgets for testing.
 registry/
-# Built release files (scripts/release.mjs).
 release/
-# Local Claude Code settings.
 .claude/
