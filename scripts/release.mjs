@@ -48,6 +48,12 @@ if (!env.TAURI_SIGNING_PRIVATE_KEY) {
 }
 env.TAURI_SIGNING_PRIVATE_KEY_PASSWORD ??= "";
 
+// Rust programs carry the paths of the source files they were built from,
+// including your user folder and so your Windows user name. Write it as "~".
+env.CARGO_ENCODED_RUSTFLAGS = [env.CARGO_ENCODED_RUSTFLAGS, `--remap-path-prefix=${os.homedir()}=~`]
+  .filter(Boolean)
+  .join("\x1f");
+
 if (build) run("npx", ["tauri", "build"], { env });
 
 const bundle = path.join(root, "src-tauri/target/release/bundle/nsis");

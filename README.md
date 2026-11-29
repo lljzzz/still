@@ -73,7 +73,7 @@ Errors show up under the preview with the line number from your JavaScript. Ctrl
 
 ### What code widgets can't do
 
-They run in a sandbox. No network, no files, no access to the rest of the app or your other widgets. The only things they get are the data above, and audio, system stats, what's playing and playback control only if the widget asks for them (the Market shows what each one asks for before you install it). That's what makes it reasonably safe to install widgets other people wrote.
+They run in a sandbox. No network, no files, no access to the rest of the app or your other widgets. All they get is the data above, and only the parts they ask for: audio, system stats, what's playing, playback control. The Market shows what each one asks for before you install it. That's what makes it reasonably safe to install widgets other people wrote.
 
 ## Sharing widgets
 
