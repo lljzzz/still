@@ -322,9 +322,17 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 
 /// Whether any webview that asked for audio is currently visible.
 pub fn wanted_by<R: tauri::Runtime>(app: &tauri::AppHandle<R>, enabled: impl Fn(&str) -> bool) -> bool {
-    let demand = app.state::<AudioDemand>();
+    wanted_in(app, &app.state::<AudioDemand>().0, enabled)
+}
+
+/// Whether a visible manager window or an enabled widget has asked, through
+/// `demand`, for a feed that only runs on request.
+pub fn wanted_in<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    demand: &Mutex<BTreeMap<String, bool>>,
+    enabled: impl Fn(&str) -> bool,
+) -> bool {
     let labels: Vec<String> = demand
-        .0
         .lock()
         .unwrap()
         .iter()

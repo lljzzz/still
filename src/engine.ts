@@ -12,6 +12,12 @@ import {
   migrateConfig,
   makeWidget,
   checkPackage,
+  checkSetupFile,
+  fontsUsed,
+  renameFonts,
+  setupLimits,
+  type Setup,
+  type SetupFile,
   limits,
   type Config,
   type Metrics,
@@ -32,7 +38,8 @@ const subscribers = new Set<() => void>();
 const notify = () => subscribers.forEach((fn) => fn());
 let queue = Promise.resolve();
 let ready: Promise<void> | undefined;
-const loadedFonts = new Set<string>();
+/** Imported fonts being loaded or loaded, by family. */
+const fontLoads = new Map<string, Promise<void>>();
 /** Raw bytes of imported fonts, kept so code widgets can load them too. */
 const fontBytes = new Map<string, ArrayBuffer>();
 
@@ -94,31 +101,154 @@ function startSampleMetrics() {
   for (let i = 0; i < 40; i++) tick();
   setInterval(tick, 1000);
 }
-async function loadFonts() {
+/**
+ * Starts loading every imported font that isn't loaded yet. All loads start
+ * right away, so anything that needs a font can wait for it in fontLoads.
+ */
+function loadFonts() {
   for (const font of state.fonts) {
-    if (loadedFonts.has(font.id)) continue;
-    loadedFonts.add(font.id);
-    try {
-      const data = native
-        ? await invoke<number[]>("read_font", { id: font.id })
-        : JSON.parse(localStorage.getItem(font.id) ?? "[]");
-      const bytes = new Uint8Array(data);
-      fontBytes.set(font.family, bytes.buffer.slice(0));
-      const face = new FontFace(font.family, bytes);
-      await face.load();
-      document.fonts.add(face);
-      notify();
-    } catch (e) {
-      loadedFonts.delete(font.id);
-      reportError(`Could not load ${font.name}: ${String(e)}`);
-    }
+    if (fontLoads.has(font.family)) continue;
+    const load = (async () => {
+      try {
+        const data = native
+          ? await invoke<number[]>("read_font", { id: font.id })
+          : JSON.parse(localStorage.getItem(font.id) ?? "[]");
+        const bytes = new Uint8Array(data);
+        fontBytes.set(font.family, bytes.buffer.slice(0));
+        const face = new FontFace(font.family, bytes);
+        await face.load();
+        document.fonts.add(face);
+        notify();
+      } catch (e) {
+        fontLoads.delete(font.family);
+        reportError(`Could not load ${font.name}: ${String(e)}`);
+      }
+    })();
+    fontLoads.set(font.family, load);
   }
 }
 function receive(config: Config) {
   state = migrateConfig(config);
-  void loadFonts();
+  loadFonts();
   notify();
 }
+// ---------- setups ----------
+
+function setupMutation(command: string, args: Record<string, unknown>, local: () => Config) {
+  return mutation(async () => receive(native ? await invoke<Config>(command, args) : local()));
+}
+const newId = (prefix: string, n: number) => `${prefix}-${Date.now()}${String(n).padStart(2, "0")}`;
+const findSetup = (id: string) => {
+  const setup = state.setups.find((s) => s.id === id);
+  if (!setup) throw new Error("That setup no longer exists.");
+  return setup;
+};
+/** Saves the widgets on the desktop as a new setup, or into `replace`. */
+export function saveSetup(name: string, replace?: string) {
+  return setupMutation("save_setup", { name, replace }, () => {
+    const widgets = Object.values(state.widgets).map((w) => structuredClone(w));
+    if (!widgets.length) throw new Error("Add a widget before saving a setup.");
+    if (replace)
+      return {
+        ...state,
+        setups: state.setups.map((s) => (s.id === replace ? { ...s, widgets, saved: Date.now() } : s)),
+      };
+    if (state.setups.length >= setupLimits.setups)
+      throw new Error(`You can keep up to ${setupLimits.setups} setups.`);
+    return {
+      ...state,
+      setups: [...state.setups, { id: newId("setup", 0), name: name.trim(), saved: Date.now(), widgets }],
+    };
+  });
+}
+export function renameSetup(id: string, name: string) {
+  return setupMutation("rename_setup", { id, name }, () => ({
+    ...state,
+    setups: state.setups.map((s) => (s.id === id ? { ...s, name: name.trim() } : s)),
+  }));
+}
+export function deleteSetup(id: string) {
+  return setupMutation("delete_setup", { id }, () => ({
+    ...state,
+    setups: state.setups.filter((s) => s.id !== id),
+  }));
+}
+/** Replaces the widgets on the desktop with the ones in a setup. */
+export function applySetup(id: string) {
+  return setupMutation("apply_setup", { id }, () => ({
+    ...state,
+    widgets: Object.fromEntries(
+      findSetup(id).widgets.map((w, i) => {
+        const id = newId(w.kind, i);
+        return [id, { ...structuredClone(w), id }];
+      }),
+    ),
+  }));
+}
+function toBase64(data: ArrayBuffer) {
+  const bytes = new Uint8Array(data);
+  let text = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+}
+function fromBase64(text: string) {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes.buffer;
+}
+/** A setup as a file, with the imported fonts its widgets use inside it. */
+export async function setupFile(setup: Setup): Promise<SetupFile> {
+  const fonts = [];
+  for (const family of fontsUsed(setup.widgets)) {
+    await fontLoads.get(family);
+    const data = fontBytes.get(family);
+    const font = state.fonts.find((f) => f.family === family);
+    if (data && font) fonts.push({ family, name: font.name, data: toBase64(data) });
+  }
+  return { format: "still-setup", version: 1, name: setup.name, widgets: setup.widgets, fonts };
+}
+const sameBytes = (a: ArrayBuffer, b: ArrayBuffer) => {
+  if (a.byteLength !== b.byteLength) return false;
+  const x = new Uint8Array(a),
+    y = new Uint8Array(b);
+  return x.every((v, i) => v === y[i]);
+};
+/**
+ * Adds a setup from a file. Its fonts are imported unless the same font is
+ * already installed. Returns the new setup's ID.
+ */
+export async function importSetup(file: SetupFile) {
+  const problem = checkSetupFile(file);
+  if (problem) throw new Error(problem);
+  if (state.setups.length >= setupLimits.setups)
+    throw new Error(`You can keep up to ${setupLimits.setups} setups.`);
+  const names = new Map<string, string>();
+  for (const font of file.fonts) {
+    const data = fromBase64(font.data);
+    await Promise.all([...fontLoads.values()]);
+    const same = [...fontBytes].find(([, bytes]) => sameBytes(bytes, data));
+    const family = same ? same[0] : (await importFontData(font.name, data))?.family;
+    if (family) names.set(font.family, family);
+  }
+  const widgets = renameFonts(file.widgets, names);
+  const before = new Set(state.setups.map((s) => s.id));
+  await setupMutation("add_setup", { name: file.name, widgets }, () => ({
+    ...state,
+    setups: [
+      ...state.setups,
+      {
+        id: newId("setup", 0),
+        name: file.name.trim(),
+        saved: Date.now(),
+        widgets: widgets.map((w, i) => ({ ...w, id: newId(w.kind, i) })),
+      },
+    ],
+  }));
+  return state.setups.find((s) => !before.has(s.id))?.id;
+}
+
 export function reportError(e: unknown) {
   error = e instanceof Error ? e.message : String(e);
   notify();
@@ -225,11 +355,14 @@ export function uninstallWidget(id: string) {
 export async function importFont(file: File) {
   if (file.size > 8 * 1024 * 1024)
     throw new Error("Choose a font smaller than 8 MB.");
-  const data = await file.arrayBuffer();
+  return importFontData(file.name, await file.arrayBuffer());
+}
+async function importFontData(name: string, data: ArrayBuffer) {
   const test = new FontFace("font-validation", data);
   await test.load();
   return mutation(async () => {
     let font: FontAsset;
+    const file = { name };
     if (native)
       font = await invoke<FontAsset>("import_font", {
         name: file.name,
@@ -244,7 +377,8 @@ export async function importFont(file: File) {
       );
       receive({ ...state, fonts: [...state.fonts, font] });
     }
-    await loadFonts();
+    loadFonts();
+    await fontLoads.get(font.family);
     return font;
   });
 }
@@ -441,6 +575,155 @@ export function subscribeAudio(fn: (frame: AudioFrame) => void) {
     if (!audioListeners.size) setAudioWanted(false);
   };
 }
+/** What's playing, from Windows' media controls. */
+export interface MediaInfo {
+  title: string;
+  artist: string;
+  album: string;
+  /** The app playing it, like "Spotify". */
+  app: string;
+  playing: boolean;
+  /** Seconds into the track at `updatedAt`. */
+  position: number;
+  /** Track length in seconds, or 0 when the app doesn't say. */
+  duration: number;
+  /** When `position` was true, in Unix milliseconds. */
+  updatedAt: number;
+  /** Album art as a data URL, or "". */
+  art: string;
+  /** Which controls the app accepts right now. */
+  canPlayPause: boolean;
+  canNext: boolean;
+  canPrevious: boolean;
+  canSeek: boolean;
+}
+const mediaListeners = new Set<(media: MediaInfo | null) => void>();
+let mediaStop: (() => void) | null = null;
+let mediaLatest: MediaInfo | null = null;
+function setMediaWanted(wanted: boolean) {
+  if (wanted === !!mediaStop) return;
+  if (!wanted) {
+    mediaStop?.();
+    mediaStop = null;
+    mediaLatest = null;
+    if (native) void invoke("media_subscribe", { active: false }).catch(() => {});
+    return;
+  }
+  const send = (m: MediaInfo | null) => {
+    mediaLatest = m;
+    mediaListeners.forEach((fn) => fn(m));
+  };
+  if (native) {
+    let off: UnlistenFn | null = null;
+    let stopped = false;
+    void listen<MediaInfo | null>("media", (e) => send(e.payload)).then((fn) =>
+      stopped ? fn() : (off = fn),
+    );
+    void initialize()
+      .then(() => invoke<MediaInfo | null>("media_subscribe", { active: true }))
+      .then((m) => !stopped && m && send(m))
+      .catch(reportError);
+    mediaStop = () => {
+      stopped = true;
+      off?.();
+    };
+  } else if (sampleMetrics) {
+    mediaStop = startSampleMedia(send);
+  } else {
+    mediaStop = () => {};
+  }
+}
+if (native)
+  void initialize().then(() => {
+    if (!mediaStop) void invoke("media_subscribe", { active: false }).catch(() => {});
+  });
+/**
+ * Follows what's playing. Calls `fn` right away with the latest known state,
+ * then whenever the song, play state or position changes.
+ */
+export function subscribeMedia(fn: (media: MediaInfo | null) => void) {
+  mediaListeners.add(fn);
+  const first = !mediaStop;
+  setMediaWanted(true);
+  if (!first) fn(mediaLatest);
+  return () => {
+    mediaListeners.delete(fn);
+    if (!mediaListeners.size) setMediaWanted(false);
+  };
+}
+export type MediaAction = "toggle" | "play" | "pause" | "next" | "previous" | "seek";
+let sampleControl: ((action: MediaAction, position?: number) => void) | null = null;
+/**
+ * Asks the app that's playing to play, pause, skip or seek (`position` in
+ * seconds). Resolves to whether the app accepted.
+ */
+export async function controlMedia(action: MediaAction, position?: number) {
+  if (native) return invoke<boolean>("media_control", { action, position });
+  sampleControl?.(action, position);
+  return !!sampleControl;
+}
+const sampleTracks = [
+  { title: "Slow Lights", artist: "Harbor Echo", album: "Night Drive", duration: 214 },
+  { title: "Paper Moons", artist: "Vela North", album: "Low Tide", duration: 187 },
+  { title: "Glass Rooms", artist: "Odd Weather", album: "Glass Rooms", duration: 242 },
+];
+/** A made-up player with three songs, so the browser preview has something to show. */
+function startSampleMedia(emit: (m: MediaInfo) => void) {
+  let index = 0;
+  let playing = true;
+  let position = 71;
+  let at = Date.now();
+  const current = () =>
+    playing ? position + (Date.now() - at) / 1000 : position;
+  const send = () => {
+    position = current();
+    at = Date.now();
+    if (position >= sampleTracks[index].duration) {
+      index = (index + 1) % sampleTracks.length;
+      position = 0;
+    }
+    emit({
+      ...sampleTracks[index],
+      app: "Spotify",
+      playing,
+      position,
+      updatedAt: at,
+      art: "",
+      canPlayPause: true,
+      canNext: true,
+      canPrevious: true,
+      canSeek: true,
+    });
+  };
+  sampleControl = (action, to) => {
+    position = current();
+    at = Date.now();
+    if (action === "toggle") playing = !playing;
+    else if (action === "play") playing = true;
+    else if (action === "pause") playing = false;
+    else if (action === "next") {
+      index = (index + 1) % sampleTracks.length;
+      position = 0;
+    } else if (action === "previous") {
+      // Like most players: back to the start first, then the previous song.
+      if (position < 3) index = (index + sampleTracks.length - 1) % sampleTracks.length;
+      position = 0;
+    } else if (action === "seek" && to !== undefined)
+      position = Math.max(0, Math.min(sampleTracks[index].duration, to));
+    send();
+  };
+  send();
+  // Move on at the end of a song, and re-send now and then like a real app.
+  let ticks = 0;
+  const timer = setInterval(() => {
+    if (++ticks % 15 === 0 || current() >= sampleTracks[index].duration) send();
+  }, 1000);
+  return () => {
+    clearInterval(timer);
+    sampleControl = null;
+  };
+}
+
 /** A synthetic 120 bpm beat so the browser preview has something to show. */
 function startSampleAudio(emit: (frame: AudioFrame) => void) {
   const started = performance.now();
@@ -479,6 +762,8 @@ const fontFiles = new Map<string, Promise<ArrayBuffer>>();
  * of the widget's chosen font. Returns null for system fonts like Consolas.
  */
 export async function fontFaces(family: string) {
+  // A font picked right after importing it may still be loading.
+  await fontLoads.get(family);
   if (fontBytes.has(family))
     return { family, faces: [{ weight: 400, data: fontBytes.get(family)!.slice(0) }] };
   const files = builtinFonts[family];

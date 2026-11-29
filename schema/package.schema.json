@@ -337,7 +337,9 @@
           "items": {
             "enum": [
               "audio",
-              "metrics"
+              "metrics",
+              "media",
+              "playback"
             ]
           }
         }
@@ -368,7 +370,8 @@
             "color",
             "toggle",
             "text",
-            "select"
+            "select",
+            "font"
           ]
         },
         "default": {
@@ -377,7 +380,7 @@
             "string",
             "boolean"
           ],
-          "description": "Must match the type; a select default must be one of its options."
+          "description": "Must match the type. A select default must be one of its options; a font default is Manrope, DM Sans or Consolas."
         },
         "min": {
           "type": "number"

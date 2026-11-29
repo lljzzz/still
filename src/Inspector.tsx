@@ -40,6 +40,7 @@ import {
   type WidgetBlock,
   type WidgetConfig,
   type WidgetPatch,
+  builtinFontFamilies,
 } from "./model";
 
 export function ColorField({
@@ -142,8 +143,6 @@ function AppearancePanel({
   widget: WidgetConfig;
   reset: () => void;
 }) {
-  const { config } = useEngine();
-  const fontInput = useRef<HTMLInputElement>(null);
   const patch = (p: WidgetPatch) => void patchWidget(widget.id, p);
   const a = widget.appearance;
   return (
@@ -285,47 +284,12 @@ function AppearancePanel({
       </section>
       <section className="settings-section">
         <h3>Text</h3>
-        <label className="select-field">
-          <span>Font family</span>
-          <select
-            value={a.font}
-            onChange={(e) => patch({ appearance: { font: e.target.value } })}
-          >
-            {["Manrope", "DM Sans", "Consolas"].map((f) => (
-              <option key={f}>{f}</option>
-            ))}
-            {config.fonts.map((f) => (
-              <option key={f.id} value={f.family}>
-                {f.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <input
-          ref={fontInput}
-          type="file"
-          className="file-input"
-          accept=".ttf,.otf,.woff,.woff2"
-          aria-label="Import font file"
-          onChange={async (e) => {
-            const file = e.target.files?.[0];
-            if (!file) return;
-            try {
-              const font = await importFont(file);
-              if (font) patch({ appearance: { font: font.family } });
-            } catch (error) {
-              reportError(error);
-            }
-            e.target.value = "";
-          }}
+        <FontPicker
+          label="Font family"
+          importLabel="Import font file"
+          value={a.font}
+          onChange={(font) => patch({ appearance: { font } })}
         />
-        <button
-          className="text-button"
-          onClick={() => fontInput.current?.click()}
-        >
-          <Upload size={13} />
-          Import font
-        </button>
         <label className="select-field">
           <span>Weight</span>
           <select
@@ -441,6 +405,8 @@ function ContentPanel({
     const access = [
       widget.code.permissions.includes("audio") && "audio",
       widget.code.permissions.includes("metrics") && "system metrics",
+      widget.code.permissions.includes("media") && "what's playing",
+      widget.code.permissions.includes("playback") && "playback controls",
     ].filter(Boolean);
     return (
       <div role="tabpanel" aria-label="Content">
@@ -448,7 +414,9 @@ function ContentPanel({
           <h3>Code</h3>
           <p className="field-help code-summary">
             {(size / 1024).toFixed(1)} KB of HTML, CSS and JavaScript.{" "}
-            {access.length ? `Reads ${access.join(" and ")}.` : "Reads no system data."}
+            {access.length
+              ? `Reads ${access.slice(0, -1).join(", ")}${access.length > 1 ? " and " : ""}${access.at(-1)}.`
+              : "Reads no system data."}
           </p>
           <button className="secondary-button edit-code" onClick={editCode}>
             <Code2 size={15} />
@@ -580,6 +548,64 @@ function ContentPanel({
   );
 }
 
+/** Built-in and imported fonts, with a button to import another. */
+function FontPicker({
+  label,
+  value,
+  onChange,
+  importLabel,
+}: {
+  label: string;
+  value: string;
+  onChange: (family: string) => void;
+  importLabel?: string;
+}) {
+  const { config } = useEngine();
+  const input = useRef<HTMLInputElement>(null);
+  const known =
+    builtinFontFamilies.includes(value) || config.fonts.some((f) => f.family === value);
+  return (
+    <>
+      <label className="select-field">
+        <span>{label}</span>
+        <select value={value} onChange={(e) => onChange(e.target.value)}>
+          {builtinFontFamilies.map((f) => (
+            <option key={f}>{f}</option>
+          ))}
+          {config.fonts.map((f) => (
+            <option key={f.id} value={f.family}>
+              {f.name}
+            </option>
+          ))}
+          {!known && <option value={value}>Removed font</option>}
+        </select>
+      </label>
+      <input
+        ref={input}
+        type="file"
+        className="file-input"
+        accept=".ttf,.otf,.woff,.woff2"
+        aria-label={importLabel ?? `Import font file for ${label}`}
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const font = await importFont(file);
+            if (font) onChange(font.family);
+          } catch (error) {
+            reportError(error);
+          }
+          e.target.value = "";
+        }}
+      />
+      <button className="text-button" onClick={() => input.current?.click()}>
+        <Upload size={13} />
+        Import font
+      </button>
+    </>
+  );
+}
+
 function FieldControl({
   field: f,
   value,
@@ -609,6 +635,8 @@ function FieldControl({
       return <ColorField label={f.label} value={String(value)} onChange={(v) => set(f.key, v)} />;
     case "toggle":
       return <ToggleRow label={f.label} checked={!!value} onChange={() => set(f.key, !value)} />;
+    case "font":
+      return <FontPicker label={f.label} value={String(value)} onChange={(v) => set(f.key, v)} />;
     case "select":
       return (
         <SelectField
@@ -808,6 +836,12 @@ function BehaviorPanel({ widget }: { widget: WidgetConfig }) {
           label="Always on top"
           checked={widget.alwaysOnTop}
           onChange={() => patch({ alwaysOnTop: !widget.alwaysOnTop })}
+        />
+        <ToggleRow
+          label="Lock position"
+          detail="Stops dragging and resizing on the desktop. Code widgets then get the mouse too, so you can hover and scroll them."
+          checked={widget.locked}
+          onChange={() => patch({ locked: !widget.locked })}
         />
       </section>
       <section className="settings-section">

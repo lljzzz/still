@@ -10,10 +10,12 @@ Use the installer (`Still-x.y.z-Setup.exe`) and Still keeps itself up to date. I
 
 ## What you get
 
-- **Widgets that live on your desktop.** Drag them anywhere, resize from any edge, right-click for click-through, always-on-top or hiding. Each one runs in its own lightweight window.
+- **Widgets that live on your desktop.** Drag them anywhere and they snap to each other and to the edges of the screen (hold Alt to skip that). Resize from any edge, right-click for click-through, always-on-top, locking them in place or hiding. They stay put when you show the desktop.
+- **Setups.** Save the widgets on your desktop, with their settings and positions, as a setup. Switch between setups in a click, or export one as a single file so someone else can load your whole desktop.
 - **An editor for everything.** Colors, opacity, corner radius, padding, borders, fonts (bring your own TTF/OTF/WOFF), text shadow. Blur can follow your wallpaper at any strength from 0 to 40 px, or use Windows' acrylic.
 - **Clocks and system monitors with real options.** Date formats, 12/24-hour, seconds. CPU, per-core load, memory, swap, disk, network and uptime, shown as bars, rings, graphs or plain text.
-- **Code widgets.** Write HTML, CSS and JavaScript right in the app, with a live preview next to the editor. Your widget can react to whatever's playing on your PC, read system stats, and expose its own settings as sliders and toggles.
+- **Your music on the desktop.** Widgets can show what's playing in Spotify, a browser or any other player, with album art and progress, and play, pause, skip or seek when you click them.
+- **Code widgets.** Write HTML, CSS and JavaScript right in the app, with a live preview next to the editor. Your widget can react to the sound your PC is playing, show and control the current song, read system stats, and expose its own settings as sliders, toggles and font pickers.
 - **A Market.** Browse and install widgets from the [community catalog](https://github.com/lljzzz/still-widgets), or import a `.still.json` file someone sent you.
 
 ## Making your own widget
@@ -34,6 +36,15 @@ still.on("audio", ({ level, peak, bands, wave }) => {
 // Once a second (turn on System metrics first)
 still.on("metrics", (m) => console.log(m.cpu, m.usedMemory));
 
+// What's playing, when it changes and every second while it plays (turn on Now playing)
+still.on("media", (m) => {
+  // null when nothing plays; otherwise title, artist, album, art (an image URL),
+  // playing, position and duration in seconds, and canNext, canSeek and so on
+});
+
+// Play, pause, skip and seek (turn on Playback control)
+button.addEventListener("click", () => still.player.toggle());
+
 // When a setting, the theme or the size changes
 still.on("values", render);
 still.on("theme", render);
@@ -52,7 +63,9 @@ The **Fields** tab is where you describe your widget's settings. Each one turns 
 ]
 ```
 
-Types are `number`, `toggle`, `color`, `text` and `select`.
+Types are `number`, `toggle`, `color`, `text`, `select` and `font`. A font setting lets people pick any font that comes with Still or that they've imported; its value is a font name, so use it as `el.style.fontFamily = still.values.yourKey`.
+
+Clicks reach your widget even though people can drag it around: a press that doesn't move counts as a click. Hover effects, scrolling and dragging inside the widget work once someone turns on **Lock position**.
 
 If your visualizer doesn't move, check **Settings → Audio capture**. Still listens to one playback device, and it has to be the one your music actually plays through.
 
@@ -60,11 +73,13 @@ Errors show up under the preview with the line number from your JavaScript. Ctrl
 
 ### What code widgets can't do
 
-They run in a sandbox. No network, no files, no access to the rest of the app or your other widgets. The only things they get are the data above, and audio and system stats only if the widget asks for them (the Market shows what each one asks for before you install it). That's what makes it reasonably safe to install widgets other people wrote.
+They run in a sandbox. No network, no files, no access to the rest of the app or your other widgets. The only things they get are the data above, and audio, system stats, what's playing and playback control only if the widget asks for them (the Market shows what each one asks for before you install it). That's what makes it reasonably safe to install widgets other people wrote.
 
 ## Sharing widgets
 
 Open a widget, click **Export**, and you get a `.still.json` file. Send it to a friend, or add it to the [still-widgets](https://github.com/lljzzz/still-widgets) repo with a pull request so it shows up in everyone's Market. The steps are in that repo's README.
+
+To share a whole desktop, export a setup from the **Setups** page. The `.still-setup.json` file holds every widget in it and the fonts you imported for them. Only share fonts whose license allows it.
 
 ## Building it yourself
 
@@ -109,8 +124,11 @@ The script signs the installer with the key in `%USERPROFILE%\.tauri\still-updat
 | `src-tauri/src/audio.rs` | Loopback audio capture and the spectrum analysis |
 | `src-tauri/src/wallpaper.rs` | Reads your wallpaper for the adjustable blur |
 | `src-tauri/src/surface.rs` | Acrylic and rounded window corners |
+| `src-tauri/src/desktop.rs` | Keeps widgets on the desktop, and up during Show desktop |
+| `src-tauri/src/media.rs` | Now playing and playback control through Windows' media controls |
 | `src-tauri/src/updates.rs` | Update checks, downloads and installing |
-| `src/Hub.tsx`, `Inspector.tsx`, `Market.tsx`, `Settings.tsx` | The manager window |
+| `src/Hub.tsx`, `Inspector.tsx`, `Market.tsx`, `Setups.tsx`, `Settings.tsx` | The manager window |
+| `src/gestures.ts`, `src/geometry.ts` | Dragging, resizing and snapping on the desktop |
 | `src/CodeStudio.tsx`, `src/code.ts` | The code editor and the sandbox runtime |
 | `src/widgets.tsx` | How every widget type is drawn |
 | `schema/` | JSON schemas for the config and for `.still.json` packages |
@@ -119,7 +137,7 @@ Settings are saved in `%APPDATA%\studio.still.desktop\widgets.json`. Older confi
 
 ## Known gaps
 
-Windows only for now; macOS and Linux haven't been tried. Widgets sit at the bottom of the normal window stack rather than being glued into Explorer the way Rainmeter does it, so "Show desktop" behaves a bit differently. Wallpaper blur assumes the same wallpaper on every monitor. The builds aren't code-signed yet, so Windows SmartScreen will warn you the first time you run one.
+Windows only for now; macOS and Linux haven't been tried. Wallpaper blur assumes the same wallpaper on every monitor. Setups aren't in the Market yet, so for now you share them as files. The builds aren't code-signed yet, so Windows SmartScreen will warn you the first time you run one.
 
 ## License
 

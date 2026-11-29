@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod audio;
+mod media;
+mod desktop;
 mod model;
 mod surface;
 mod updates;
@@ -81,7 +83,9 @@ fn flags(app: &tauri::AppHandle, w: &Widget) -> Result<(), String> {
     if let Some(win) = app.get_webview_window(&format!("widget-{}", w.id)) {
         win.set_ignore_cursor_events(w.click_through)
             .map_err(|e| e.to_string())?;
-        win.set_always_on_bottom(!w.always_on_top)
+        // The desktop layer is handled in desktop.rs; Tauri's own "always on
+        // bottom" would keep widgets under the desktop during Show desktop.
+        win.set_always_on_bottom(false)
             .map_err(|e| e.to_string())?;
         win.set_always_on_top(w.always_on_top)
             .map_err(|e| e.to_string())?;
@@ -152,6 +156,70 @@ fn create_widget(app: &tauri::AppHandle, w: &Widget) -> Result<(), String> {
     });
     flags(app, w)
 }
+#[derive(serde::Serialize)]
+struct SnapRect {
+    id: String,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+#[derive(serde::Serialize)]
+struct SnapTargets {
+    widgets: Vec<SnapRect>,
+    areas: Vec<SnapRect>,
+}
+/// Where the other visible widgets and the screens' work areas are, in
+/// physical pixels, so a widget being dragged can snap to them.
+#[tauri::command]
+fn snap_targets(app: tauri::AppHandle, webview: tauri::Webview) -> SnapTargets {
+    let me = webview.label().to_string();
+    let ids: Vec<String> = app
+        .state::<Engine>()
+        .config
+        .lock()
+        .unwrap()
+        .widgets
+        .values()
+        .filter(|w| w.enabled)
+        .map(|w| w.id.clone())
+        .collect();
+    let widgets = ids
+        .into_iter()
+        .filter_map(|id| {
+            let label = format!("widget-{id}");
+            if label == me {
+                return None;
+            }
+            let win = app.get_webview_window(&label)?;
+            let p = win.outer_position().ok()?;
+            let s = win.outer_size().ok()?;
+            Some(SnapRect {
+                id,
+                x: p.x as f64,
+                y: p.y as f64,
+                width: s.width as f64,
+                height: s.height as f64,
+            })
+        })
+        .collect();
+    let areas = app
+        .available_monitors()
+        .unwrap_or_default()
+        .iter()
+        .map(|m| {
+            let a = m.work_area();
+            SnapRect {
+                id: String::new(),
+                x: a.position.x as f64,
+                y: a.position.y as f64,
+                width: a.size.width as f64,
+                height: a.size.height as f64,
+            }
+        })
+        .collect();
+    SnapTargets { widgets, areas }
+}
 #[tauri::command]
 fn get_config(engine: State<Engine>) -> Config {
     engine.config.lock().unwrap().clone()
@@ -192,6 +260,44 @@ fn audio_subscribe(webview: tauri::Webview, demand: State<audio::AudioDemand>, a
         .lock()
         .unwrap()
         .insert(webview.label().to_string(), active);
+}
+#[tauri::command]
+fn media_subscribe(
+    webview: tauri::Webview,
+    demand: State<media::MediaDemand>,
+    latest: State<media::LatestMedia>,
+    active: bool,
+) -> Option<media::Media> {
+    demand
+        .0
+        .lock()
+        .unwrap()
+        .insert(webview.label().to_string(), active);
+    latest.0.lock().unwrap().clone()
+}
+/// Play, pause, skip or seek in the app that's playing. Widgets need the
+/// "playback" permission; the manager window can always ask.
+#[tauri::command]
+async fn media_control(
+    webview: tauri::Webview,
+    engine: State<'_, Engine>,
+    action: String,
+    position: Option<f64>,
+) -> Result<bool, String> {
+    let label = webview.label().to_string();
+    if label != "main" {
+        let allowed = label.strip_prefix("widget-").is_some_and(|id| {
+            engine.config.lock().unwrap().widgets.get(id).is_some_and(|w| {
+                w.enabled && w.code.permissions.iter().any(|p| p == "playback")
+            })
+        });
+        if !allowed {
+            return Err("This widget can't control playback".into());
+        }
+    }
+    tauri::async_runtime::spawn_blocking(move || media::control(&action, position))
+        .await
+        .map_err(|e| e.to_string())?
 }
 #[tauri::command]
 fn flush_settings(engine: State<Engine>) -> Result<(), String> {
@@ -311,9 +417,18 @@ async fn uninstall_widget(app: tauri::AppHandle, id: String) -> Result<Config, S
     let engine = app.state::<Engine>();
     let _guard = engine.updates.lock().await;
     if let Some(win) = app.get_webview_window(&format!("widget-{id}")) {
+        #[cfg(windows)]
+        if let Ok(hwnd) = win.hwnd() {
+            desktop::forget(hwnd.0 as _);
+        }
         win.destroy().map_err(|e| e.to_string())?;
     }
     app.state::<audio::AudioDemand>()
+        .0
+        .lock()
+        .unwrap()
+        .remove(&format!("widget-{id}"));
+    app.state::<media::MediaDemand>()
         .0
         .lock()
         .unwrap()
@@ -410,6 +525,186 @@ async fn open_editor(app: tauri::AppHandle, id: Option<String>) -> Result<(), St
         }
     }
     Ok(())
+}
+fn now_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+fn new_id(prefix: &str, n: usize) -> String {
+    let micros = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_micros())
+        .unwrap_or(0);
+    format!("{prefix}-{micros}{n:02}")
+}
+/// Saves the widgets on the desktop as a new setup, or into an existing one.
+#[tauri::command]
+async fn save_setup(
+    app: tauri::AppHandle,
+    name: String,
+    replace: Option<String>,
+) -> Result<Config, String> {
+    let engine = app.state::<Engine>();
+    let _guard = engine.updates.lock().await;
+    {
+        let mut c = engine.config.lock().unwrap();
+        let widgets: Vec<Widget> = c.widgets.values().cloned().collect();
+        if widgets.is_empty() {
+            return Err("Add a widget before saving a setup".into());
+        }
+        match replace {
+            Some(id) => {
+                let setup = c
+                    .setups
+                    .iter_mut()
+                    .find(|s| s.id == id)
+                    .ok_or("That setup no longer exists")?;
+                setup.widgets = widgets;
+                setup.saved = now_ms();
+            }
+            None => {
+                if c.setups.len() >= MAX_SETUPS {
+                    return Err(format!("You can keep up to {MAX_SETUPS} setups"));
+                }
+                let setup = Setup {
+                    id: new_id("setup", 0),
+                    name: name.trim().into(),
+                    saved: now_ms(),
+                    widgets,
+                };
+                validate_setup(&setup)?;
+                c.setups.push(setup);
+            }
+        }
+    }
+    Ok(publish(&app))
+}
+#[tauri::command]
+async fn rename_setup(app: tauri::AppHandle, id: String, name: String) -> Result<Config, String> {
+    validate_setup_name(&name)?;
+    let engine = app.state::<Engine>();
+    let _guard = engine.updates.lock().await;
+    {
+        let mut c = engine.config.lock().unwrap();
+        let setup = c.setups.iter_mut().find(|s| s.id == id).ok_or("That setup no longer exists")?;
+        setup.name = name.trim().into();
+    }
+    Ok(publish(&app))
+}
+#[tauri::command]
+async fn delete_setup(app: tauri::AppHandle, id: String) -> Result<Config, String> {
+    let engine = app.state::<Engine>();
+    let _guard = engine.updates.lock().await;
+    engine.config.lock().unwrap().setups.retain(|s| s.id != id);
+    Ok(publish(&app))
+}
+/// Adds a setup from a file. Fonts it uses are imported first, with
+/// import_font; any still missing fall back to the default font.
+#[tauri::command]
+async fn add_setup(
+    app: tauri::AppHandle,
+    name: String,
+    widgets: Vec<serde_json::Value>,
+) -> Result<Config, String> {
+    let engine = app.state::<Engine>();
+    let _guard = engine.updates.lock().await;
+    {
+        let mut c = engine.config.lock().unwrap();
+        if c.setups.len() >= MAX_SETUPS {
+            return Err(format!("You can keep up to {MAX_SETUPS} setups"));
+        }
+        let mut list = Vec::new();
+        for (i, value) in widgets.into_iter().enumerate() {
+            let mut w: Widget = serde_json::from_value(value)
+                .map_err(|e| format!("Widget {} in the setup isn't valid: {e}", i + 1))?;
+            w.id = new_id(&w.kind, i);
+            fix_fonts(&c, &mut w);
+            list.push(w);
+        }
+        let setup = Setup {
+            id: new_id("setup", 0),
+            name: name.trim().into(),
+            saved: now_ms(),
+            widgets: list,
+        };
+        validate_setup(&setup)?;
+        c.setups.push(setup);
+    }
+    Ok(publish(&app))
+}
+/// Puts a widget whose center isn't on any screen near the top-left of the
+/// main screen, e.g. after loading a setup made on another PC.
+fn keep_on_screen(app: &tauri::AppHandle, win: &tauri::WebviewWindow, n: usize) {
+    let (Ok(p), Ok(s)) = (win.outer_position(), win.outer_size()) else {
+        return;
+    };
+    let (cx, cy) = (p.x + s.width as i32 / 2, p.y + s.height as i32 / 2);
+    let monitors = app.available_monitors().unwrap_or_default();
+    let visible = monitors.iter().any(|m| {
+        let (mp, ms) = (m.position(), m.size());
+        cx >= mp.x && cy >= mp.y && cx < mp.x + ms.width as i32 && cy < mp.y + ms.height as i32
+    });
+    if visible {
+        return;
+    }
+    if let Ok(Some(m)) = app.primary_monitor() {
+        let area = m.work_area();
+        let step = (24.0 * m.scale_factor()) as i32;
+        let _ = win.set_position(tauri::PhysicalPosition::new(
+            area.position.x + step * (2 + n as i32 % 8),
+            area.position.y + step * (2 + n as i32 % 8),
+        ));
+    }
+}
+/// Replaces the widgets on the desktop with the ones in a setup.
+#[tauri::command]
+async fn apply_setup(app: tauri::AppHandle, id: String) -> Result<Config, String> {
+    let engine = app.state::<Engine>();
+    let _guard = engine.updates.lock().await;
+    let (old, new) = {
+        let c = engine.config.lock().unwrap();
+        let setup = c.setups.iter().find(|s| s.id == id).ok_or("That setup no longer exists")?;
+        let mut new = Vec::new();
+        for (i, w) in setup.widgets.iter().enumerate() {
+            let mut w = w.clone();
+            w.id = new_id(&w.kind, i);
+            fix_fonts(&c, &mut w);
+            validate(&w)?;
+            new.push(w);
+        }
+        (c.widgets.keys().cloned().collect::<Vec<_>>(), new)
+    };
+    for id in old {
+        let label = format!("widget-{id}");
+        if let Some(win) = app.get_webview_window(&label) {
+            #[cfg(windows)]
+            if let Ok(hwnd) = win.hwnd() {
+                desktop::forget(hwnd.0 as _);
+            }
+            let _ = win.destroy();
+        }
+        app.state::<audio::AudioDemand>().0.lock().unwrap().remove(&label);
+        app.state::<media::MediaDemand>().0.lock().unwrap().remove(&label);
+    }
+    engine.config.lock().unwrap().widgets = new.iter().map(|w| (w.id.clone(), w.clone())).collect();
+    let mut problems = Vec::new();
+    for (n, w) in new.iter().enumerate() {
+        match create_widget(&app, w) {
+            Ok(()) => {
+                if let Some(win) = app.get_webview_window(&format!("widget-{}", w.id)) {
+                    keep_on_screen(&app, &win, n);
+                }
+            }
+            Err(e) => problems.push(format!("{}: {e}", w.name)),
+        }
+    }
+    let config = publish(&app);
+    if !problems.is_empty() {
+        let _ = app.emit("engine-error", format!("Some widgets didn't open. {}", problems.join("; ")));
+    }
+    Ok(config)
 }
 #[tauri::command]
 async fn reset_positions(app: tauri::AppHandle) -> Result<(), String> {
@@ -554,6 +849,14 @@ fn main() {
             get_wallpaper,
             stage_code,
             audio_subscribe,
+            media_subscribe,
+            media_control,
+            snap_targets,
+            save_setup,
+            rename_setup,
+            delete_setup,
+            add_setup,
+            apply_setup,
             update_status,
             check_for_updates,
             install_update,
@@ -593,7 +896,11 @@ fn main() {
             app.manage(LatestMetrics(Mutex::new(Metrics::default())));
             app.manage(CodeDocuments::default());
             app.manage(audio::AudioDemand::default());
+            app.manage(media::MediaDemand::default());
+            app.manage(media::LatestMedia::default());
             app.manage(updates::Updates::new(app.handle()));
+            // setup runs on the main thread, whose message loop delivers the hook's events.
+            desktop::install();
             updates::spawn(
                 app.handle().clone(),
                 |app| app.state::<Engine>().config.lock().unwrap().settings.auto_update,
@@ -615,6 +922,14 @@ fn main() {
                     output
                 },
             );
+            media::spawn(app.handle().clone(), |app| {
+                let engine = app.state::<Engine>();
+                audio::wanted_in(app, &app.state::<media::MediaDemand>().0, |id| {
+                    engine.config.lock().unwrap().widgets.get(id).is_some_and(|w| {
+                        w.enabled && w.code.permissions.iter().any(|p| p == "media")
+                    })
+                })
+            });
             for w in config.widgets.values() {
                 create_widget(app.handle(), w)?;
             }

@@ -1,7 +1,7 @@
 // Run `npm run dev` first. Exercises the browser preview of the manager.
 import { chromium, expect } from "@playwright/test";
 import fs from "node:fs/promises";
-const out = "qa/v0.4";
+const out = "qa/v0.6";
 await fs.mkdir(out, { recursive: true });
 const browser = await chromium.launch({ channel: "msedge", headless: true });
 const page = await browser.newPage({ viewport: { width: 1220, height: 820 } });
@@ -126,7 +126,7 @@ await page.setViewportSize({ width: 1220, height: 820 });
 
 // Market: the local registry, filters, install state and package import.
 await page.getByRole("button", { name: "Market", exact: true }).click();
-await expect(page.locator(".market-card:not(.placeholder)")).toHaveCount(14);
+await expect(page.locator(".market-card:not(.placeholder)")).toHaveCount(16);
 await page.screenshot({ path: `${out}/market.png` });
 await page.getByRole("tab", { name: "System" }).click();
 await expect(page.locator(".market-card")).toHaveCount(5);
@@ -196,8 +196,90 @@ await expect(
 await page.screenshot({ path: `${out}/editor-code.png` });
 await page.getByRole("button", { name: "Market", exact: true }).click();
 await page.getByRole("tab", { name: "Code" }).click();
-await expect(page.locator(".market-card")).toHaveCount(3);
+await expect(page.locator(".market-card")).toHaveCount(5);
 await page.screenshot({ path: `${out}/market-code.png` });
+
+// Now playing and font settings, with the preview's sample song.
+await page.getByRole("button", { name: "Install Now playing" }).click();
+const music = page.frameLocator(".selected-widget iframe.code-frame");
+await expect(music.locator(".title")).toHaveText("Slow Lights");
+await expect(music.locator(".artist")).toHaveText("Harbor Echo");
+const share = () =>
+  music.locator(".line span").evaluate((el) => parseFloat(el.style.width) || 0);
+const before = await share();
+expect(before).toBeGreaterThan(0);
+await expect.poll(share, { timeout: 4000 }).toBeGreaterThan(before);
+await page.getByRole("tab", { name: "Content" }).click();
+await page.getByRole("switch", { name: "Song position and length" }).click();
+await expect(music.locator(".times")).toHaveText(/^\d+:\d\d \/ 3:34$/);
+await page.getByRole("combobox", { name: "Font" }).selectOption("Consolas");
+await expect
+  .poll(() => music.locator(".title").evaluate((el) => getComputedStyle(el).fontFamily))
+  .toContain("Consolas");
+// Playback controls on the sample player: click the song, the line and the buttons.
+await music.locator(".title").click();
+await expect(music.locator(".music")).toHaveClass(/paused/);
+await music.locator(".title").click();
+await expect(music.locator(".music")).not.toHaveClass(/paused/);
+await page.getByRole("switch", { name: "Previous, play and next buttons" }).click();
+await music.getByRole("button", { name: "Next" }).click();
+await expect(music.locator(".title")).toHaveText("Paper Moons");
+const line = await music.locator(".seek").boundingBox();
+await music.locator(".seek").click({ position: { x: line.width / 2, y: line.height / 2 } });
+await expect(music.locator(".times")).toHaveText(/^1:3\d \/ 3:07$/);
+await music.getByRole("button", { name: "Play or pause" }).click();
+await expect(music.locator(".music")).toHaveClass(/paused/);
+await page.screenshot({ path: `${out}/editor-now-playing.png` });
+await page.getByRole("button", { name: "Market", exact: true }).click();
+await page.getByRole("tab", { name: "Code" }).click();
+await page.getByRole("button", { name: "Install Day & time" }).click();
+const days = page.frameLocator(".selected-widget iframe.code-frame");
+const weekday = new Date().toLocaleDateString("en-US", { weekday: "long" });
+await expect(days.locator(".day span")).toHaveText(weekday);
+await page.getByRole("tab", { name: "Content" }).click();
+await page.getByRole("combobox", { name: "Under the day" }).selectOption("Time");
+await expect(days.locator(".when")).toHaveText(/^\d\d:\d\d$/);
+await page.screenshot({ path: `${out}/editor-day-and-time.png` });
+
+// Setups: save the desktop, change it, switch back, export and import.
+await page.getByRole("button", { name: "Setups", exact: true }).click();
+await expect(page.getByRole("heading", { name: "No setups yet" })).toBeVisible();
+await page.getByRole("button", { name: "Save current desktop" }).click();
+await page.getByRole("textbox", { name: "Setup name" }).fill("Evening");
+await page.getByRole("button", { name: "Save setup" }).click();
+await expect(page.locator(".setup-card")).toHaveCount(1);
+await expect(page.locator(".setup-card")).toContainText("On desktop");
+await page.locator(".hub-nav").getByRole("button", { name: /My widgets/ }).click();
+await page.getByRole("switch", { name: "Show Notes" }).click();
+await expect(page.getByRole("switch", { name: "Show Notes" })).not.toBeChecked();
+await page.getByRole("button", { name: "Setups", exact: true }).click();
+await page.getByRole("button", { name: "Save current desktop" }).click();
+await page.getByRole("textbox", { name: "Setup name" }).fill("Quiet");
+await page.getByRole("button", { name: "Save setup" }).click();
+await expect(page.locator(".setup-card")).toHaveCount(2);
+await page.getByRole("button", { name: "Switch to Evening" }).click();
+await expect(page.getByRole("dialog")).toContainText("Your current desktop is saved as Quiet.");
+await page.getByRole("dialog").getByRole("button", { name: "Switch", exact: true }).click();
+await expect(page.locator(".setup-card").filter({ hasText: "Evening" })).toContainText("On desktop");
+await page.screenshot({ path: `${out}/setups.png` });
+await page.locator(".hub-nav").getByRole("button", { name: /My widgets/ }).click();
+await expect(page.getByRole("switch", { name: "Show Notes" })).toBeChecked();
+await page.getByRole("button", { name: "Setups", exact: true }).click();
+const [download] = await Promise.all([
+  page.waitForEvent("download"),
+  page.locator(".setup-card").filter({ hasText: "Evening" }).getByRole("button", { name: "Export" }).click(),
+]);
+const exported = JSON.parse(await fs.readFile(await download.path(), "utf8"));
+expect(exported.format).toBe("still-setup");
+expect(exported.widgets.length).toBeGreaterThan(5);
+// The font imported for Clock & date travels inside the file.
+expect(exported.fonts).toHaveLength(1);
+await page.locator('input[aria-label="Import setup file"]').setInputFiles(await download.path());
+await expect(page.getByRole("dialog")).toContainText("Add Evening?");
+await expect(page.getByRole("dialog")).toContainText("Now playing, Playback control");
+await page.screenshot({ path: `${out}/setup-import.png` });
+await page.getByRole("button", { name: "Add to setups" }).click();
+await expect(page.locator(".setup-card")).toHaveCount(3);
 
 await page.getByRole("button", { name: "Settings", exact: true }).click();
 await page.getByRole("textbox", { name: "Catalog address" }).fill("ftp://nope");
@@ -225,5 +307,5 @@ await expect(
 expect(errors).toEqual([]);
 await browser.close();
 console.log(
-  "PASS: centered switches, no window scroll, preview copy, blur/padding/shadow, clock content, system metrics and all meter styles, Market catalog/filter/search/install/import, block editing, code widgets (new widget, error lines, fields, live settings), catalog address validation, shortcuts and persistence.",
+  "PASS: centered switches, no window scroll, preview copy, blur/padding/shadow, clock content, system metrics and all meter styles, Market catalog/filter/search/install/import, block editing, code widgets (new widget, error lines, fields, live settings), now playing, playback controls and font settings, setups (save, switch, export, import), catalog address validation, shortcuts and persistence.",
 );

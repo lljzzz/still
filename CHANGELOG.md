@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+This one is about making Still a real replacement for a Rainmeter desktop: small widgets you arrange into one look, your music on the desktop, and widgets that don't vanish when you show the desktop.
+
+- **Widgets stay up when you show the desktop.** Win+D or the corner of the taskbar used to hide them along with your windows. Now they stay on the desktop and drop back behind your apps as soon as you switch to one.
+- **Now playing.** Code widgets can read what's playing in Spotify, a browser or any other player that shows up in Windows' media controls: the title, artist, album, album art, how far in you are and how long the song is. If you have two players going, the widget sticks with the one it's showing.
+- **Control your music from the desktop.** In the new Now playing widget, click the song to play or pause, click the progress line to jump, or turn on previous, play and next buttons. Widgets need a separate Playback control permission for this, so one that only reads what's playing can't pause your music.
+- **Widgets you can click.** A press that doesn't move is now a click on the widget, so code widgets can have buttons and you can still drag them anywhere. The new **Lock position** option (Behavior tab or right-click menu) stops dragging and resizing and gives code widgets the mouse completely, hover and scrolling included.
+- **Snapping.** Dragging or resizing a widget pulls it onto the edges and centers of other widgets and of the screen, with a thin line on whatever lines up. Hold Alt to place it freely.
+- **Setups.** A new Setups page saves the widgets on your desktop with their settings and positions. Switch between setups, update them, or export one as a single file, with the fonts you imported inside it, so someone else can import your whole desktop. Before switching, Still offers to save what you have now.
+- **Font settings in code widgets.** Widgets can let you pick a font for each part, from the built-in ones or any you've imported, and you can import one straight from that picker.
+- Two new widgets in the catalog, made to go together: **Day & time** (the day spelled out in wide letters with the date and time under it; import a font like Anurati for the classic look) and **Now playing** (song, a thin progress line and the artist).
+- For people writing widgets: `still.on("media", fn)`, `still.player` with `toggle()`, `next()`, `previous()`, `seek()` and friends, click handlers that work on draggable widgets, and the `font` setting type. The API reference in the code editor has the details.
+
 ## 0.5.0
 
 - **Automatic updates.** The installed version of Still checks GitHub when it starts and every hour after that. New versions download in the background; if one turns up right after launch it installs straight away, otherwise it waits until you click Restart now or start Still again. You can turn this off in Settings → Updates, or check by hand there or from the tray icon.

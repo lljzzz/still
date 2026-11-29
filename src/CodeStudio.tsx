@@ -14,6 +14,7 @@ import { Dialog, Landscape, ToggleRow } from "./components";
 import { native, patchWidget, useEngine } from "./engine";
 import { codeReference } from "./code";
 import {
+  builtinFontFamilies,
   codeLimitBytes,
   type CodeField,
   type CodePermission,
@@ -152,10 +153,14 @@ function parseFields(text: string): { fields: CodeField[] } | { error: string } 
       (f.type === "toggle" && typeof f.default === "boolean") ||
       (f.type === "color" && /^#[0-9a-f]{6}$/i.test(String(f.default))) ||
       (f.type === "text" && typeof f.default === "string") ||
-      (f.type === "select" && Array.isArray(f.options) && f.options.includes(f.default as string));
+      (f.type === "select" && Array.isArray(f.options) && f.options.includes(f.default as string)) ||
+      (f.type === "font" && builtinFontFamilies.includes(String(f.default)));
     if (!ok)
       return {
-        error: `${at}: "type" is number, toggle, color, text or select, and "default" must match it.`,
+        error:
+          f.type === "font"
+            ? `${at}: a font's "default" is ${builtinFontFamilies.join(", ")}. People can pick their own fonts in the widget's settings.`
+            : `${at}: "type" is number, toggle, color, text, select or font, and "default" must match it.`,
       };
   }
   return { fields: data as CodeField[] };
@@ -321,9 +326,21 @@ export default function CodeStudio({
               checked={draft.permissions.includes("metrics")}
               onChange={() => togglePermission("metrics")}
             />
+            <ToggleRow
+              label="Now playing"
+              detail="The song, artist, album art and progress from Spotify, browsers and other players."
+              checked={draft.permissions.includes("media")}
+              onChange={() => togglePermission("media")}
+            />
+            <ToggleRow
+              label="Playback control"
+              detail="Play, pause, skip and seek in that player. Clicks reach your widget even while it can be dragged."
+              checked={draft.permissions.includes("playback")}
+              onChange={() => togglePermission("playback")}
+            />
             <p className="field-help">
               Code widgets can't use the network, open files or control the app.
-              {!native && " The browser preview plays a sample beat instead of real audio."}
+              {!native && " The browser preview plays a sample beat and song instead of real ones."}
             </p>
           </section>
           <details className="studio-section reference">

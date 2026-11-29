@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { motion } from "framer-motion";
 import { Grip } from "lucide-react";
 import {
@@ -6,7 +6,7 @@ import {
   getCurrentWindow,
   type Monitor,
 } from "@tauri-apps/api/window";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import {
   command,
   loadWallpaper,
@@ -17,8 +17,9 @@ import {
   type Wallpaper,
 } from "./engine";
 import { ContextMenu, Mark } from "./components";
-import { WidgetFace } from "./widgets";
+import { forwardClick, WidgetFace } from "./widgets";
 import { useDesktopGesture } from "./gestures";
+import type { Edge } from "./geometry";
 import { shortcutFromEvent } from "./model";
 import { Hub } from "./Hub";
 const params = new URLSearchParams(location.search);
@@ -166,7 +167,29 @@ function Overlay({ id }: { id: string }) {
   const widget = config.widgets[id];
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const close = useCallback(() => setMenu(null), []);
-  const gesture = useDesktopGesture();
+  // Edges that line up while this widget is dragged, and edges another
+  // widget being dragged lines up with.
+  const [guides, setGuides] = useState<Edge[]>([]);
+  const [remote, setRemote] = useState<Edge[]>([]);
+  const sent = useRef("[]");
+  const gesture = useDesktopGesture((result) => {
+    setGuides(result?.edges ?? []);
+    const targets = result?.targets ?? [];
+    const payload = JSON.stringify(targets);
+    if (payload === sent.current) return;
+    sent.current = payload;
+    void emit("snap-guides", { from: id, targets });
+  });
+  useEffect(() => {
+    const off = listen<{ from: string; targets: { id: string; edge: Edge }[] }>(
+      "snap-guides",
+      (e) => {
+        if (e.payload.from === id) return;
+        setRemote(e.payload.targets.filter((t) => t.id === id).map((t) => t.edge));
+      },
+    );
+    return () => void off.then((fn) => fn());
+  }, [id]);
   const backdrop = useWallpaperBackdrop(
     !!widget?.enabled &&
       widget.appearance.blurMode === "wallpaper" &&
@@ -179,15 +202,17 @@ function Overlay({ id }: { id: string }) {
   if (!widget) return null;
   return (
     <div
-      className="overlay"
+      className={`overlay ${widget.locked ? "locked" : ""}`}
       style={backdrop}
       tabIndex={0}
-      aria-label={`${widget.name}. Drag to move. Right-click for options.`}
+      aria-label={`${widget.name}. ${widget.locked ? "Locked" : "Drag to move"}. Right-click for options.`}
       onPointerDown={(e) => {
-        if (!menu) gesture.begin(e);
+        if (!menu && !widget.locked) gesture.begin(e);
       }}
       onPointerMove={gesture.move}
-      onPointerUp={gesture.end}
+      onPointerUp={(e) => {
+        if (gesture.end(e)) forwardClick(e.currentTarget, e.clientX, e.clientY);
+      }}
       onPointerCancel={gesture.end}
       onContextMenu={(e) => {
         e.preventDefault();
@@ -207,10 +232,16 @@ function Overlay({ id }: { id: string }) {
       }}
     >
       <WidgetFace widget={widget} metrics={metrics} desktop />
-      <div className="widget-drag-hint">
-        <Grip size={13} />
-      </div>
+      {[...new Set([...guides, ...remote])].map((edge) => (
+        <div key={edge} className={`snap-guide ${edge}`} />
+      ))}
+      {!widget.locked && (
+        <div className="widget-drag-hint">
+          <Grip size={13} />
+        </div>
+      )}
       {!menu &&
+        !widget.locked &&
         directions.map((d) => (
           <div
             key={d}

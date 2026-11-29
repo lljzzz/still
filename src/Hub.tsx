@@ -13,6 +13,7 @@ import {
   Eye,
   EyeOff,
   Grid2X2,
+  LayoutTemplate,
   Maximize2,
   Minus,
   MoreHorizontal,
@@ -53,11 +54,12 @@ import { ScaledPreview } from "./widgets";
 import { Inspector } from "./Inspector";
 import { SettingsPage } from "./Settings";
 import { MarketPage } from "./Market";
+import { SetupsPage } from "./Setups";
 import { starterPackage } from "./code";
 // The code editor is only loaded when someone opens it.
 const CodeStudio = lazy(() => import("./CodeStudio"));
 
-type Page = "widgets" | "market" | "settings";
+type Page = "widgets" | "setups" | "market" | "settings";
 function WidgetIcon({ kind }: { kind: string }) {
   return kind === "clock" ? (
     <Clock3 size={17} />
@@ -253,6 +255,7 @@ export function Hub() {
             {(
               [
                 { id: "widgets", label: "My widgets", icon: Grid2X2 },
+                { id: "setups", label: "Setups", icon: LayoutTemplate },
                 { id: "market", label: "Market", icon: Store },
                 { id: "settings", label: "Settings", icon: Settings2 },
               ] as const
@@ -528,6 +531,8 @@ export function Hub() {
                 </div>
               )}
             </div>
+          ) : page === "setups" ? (
+            <SetupsPage notify={setNotice} />
           ) : page === "market" ? (
             <MarketPage
               install={install}

@@ -9,6 +9,9 @@ import {
   makeWidget,
   catalog,
   checkPackage,
+  checkSetupFile,
+  fontsUsed,
+  renameFonts,
   formatDate,
   packageFromWidget,
   readMetric,
@@ -191,5 +194,47 @@ describe("widget contract", () => {
   });
   it("can drop the leading zero on hours", () => {
     expect(clockParts(new Date(2026, 0, 1, 9, 5), true, false).time).toBe("9:05");
+  });
+});
+
+describe("setups", () => {
+  const codeWidget = (font: string, pick: string) => {
+    const w = makeWidget(
+      {
+        format: "still-widget",
+        version: 1,
+        kind: "code",
+        name: "Day",
+        author: "",
+        description: "",
+        appearance: { font },
+        code: {
+          html: "<b></b>",
+          css: "",
+          js: "",
+          fields: [{ key: "dayFont", label: "Day font", type: "font", default: "Manrope" }],
+          permissions: [],
+        },
+      },
+      "code-1",
+    );
+    return { ...w, values: { dayFont: pick } };
+  };
+  it("finds the imported fonts widgets use, in appearance and font settings", () => {
+    const widgets = [codeWidget("font-a", "font-b"), codeWidget("Manrope", "font-a")];
+    expect(fontsUsed(widgets).sort()).toEqual(["font-a", "font-b"]);
+  });
+  it("swaps font names when a setup's fonts are installed under new names", () => {
+    const [w] = renameFonts([codeWidget("font-a", "font-b")], new Map([["font-a", "font-x"], ["font-b", "font-y"]]));
+    expect(w.appearance.font).toBe("font-x");
+    expect(w.values.dayFont).toBe("font-y");
+  });
+  it("checks setup files", () => {
+    const file = { format: "still-setup", version: 1, name: "Evening", widgets: [codeWidget("Manrope", "Manrope")], fonts: [] };
+    expect(checkSetupFile(file)).toBeNull();
+    expect(checkSetupFile({ ...file, format: "still-widget" })).toMatch(/setup file/);
+    expect(checkSetupFile({ ...file, widgets: [] })).toMatch(/1 to 64/);
+    expect(checkSetupFile({ ...file, name: " " })).toMatch(/name/);
+    expect(checkSetupFile({ ...file, fonts: [{ family: "font-a" }] })).toMatch(/fonts/);
   });
 });

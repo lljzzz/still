@@ -101,7 +101,7 @@ if (!manager.url().startsWith("http://localhost") && !(await getConfig()).settin
 }
 // The rest uses the local catalog served by `npm run dev`.
 await setCatalog("http://localhost:1420/registry/index.json");
-await expect(manager.locator(".market-card:not(.placeholder)")).toHaveCount(14, { timeout: 10000 });
+await expect(manager.locator(".market-card:not(.placeholder)")).toHaveCount(16, { timeout: 10000 });
 await manager.screenshot({ path: `${out}/native-market.png` });
 await manager.getByRole("textbox", { name: "Search the market" }).fill("activity");
 await manager.getByRole("button", { name: "Install Activity graph" }).click();

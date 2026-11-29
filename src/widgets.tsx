@@ -29,6 +29,8 @@ import {
   reportError,
   stageCode,
   subscribeAudio,
+  subscribeMedia,
+  controlMedia,
 } from "./engine";
 import { buildCodeDocument, CODE_ORIGIN } from "./code";
 
@@ -182,6 +184,23 @@ export function WidgetFace({
  * Runs a code widget in a sandboxed frame (scripts only: no same-origin
  * access, network, popups or navigation) and feeds it data by postMessage.
  */
+/**
+ * Sends a click at a point in `root` to the code widget under it. Desktop
+ * widgets stay draggable, so their frames don't get the mouse directly.
+ */
+export function forwardClick(root: HTMLElement, clientX: number, clientY: number) {
+  for (const frame of root.querySelectorAll<HTMLIFrameElement>("iframe.code-frame")) {
+    const r = frame.getBoundingClientRect();
+    if (clientX < r.left || clientX > r.right || clientY < r.top || clientY > r.bottom) continue;
+    const scale = r.width / (frame.offsetWidth || r.width);
+    frame.contentWindow?.postMessage(
+      { still: 1, type: "click", data: { x: (clientX - r.left) / scale, y: (clientY - r.top) / scale } },
+      "*",
+    );
+  }
+}
+const mediaActions = ["toggle", "play", "pause", "next", "previous", "seek"];
+
 function CodeFrame({
   widget,
   metrics,
@@ -215,8 +234,20 @@ function CodeFrame({
   const values = useMemo(() => JSON.parse(valuesKey), [valuesKey]);
   const audio = permissions.includes("audio");
   const usesMetrics = permissions.includes("metrics");
-  const latest = useRef({ theme, values, metrics });
-  latest.current = { theme, values, metrics };
+  const usesMedia = permissions.includes("media");
+  const usesPlayback = permissions.includes("playback");
+  const lastControl = useRef(0);
+  // The widget's own font plus any picked in its font settings.
+  const familiesKey = JSON.stringify([
+    ...new Set([
+      a.font,
+      ...widget.code.fields
+        .filter((f) => f.type === "font")
+        .map((f) => String(values[f.key] ?? f.default)),
+    ]),
+  ]);
+  const latest = useRef({ theme, values, metrics, usesPlayback });
+  latest.current = { theme, values, metrics, usesPlayback };
   const post = useCallback(
     (type: string, data: unknown, transfer: Transferable[] = []) =>
       frame.current?.contentWindow?.postMessage({ still: 1, type, data }, "*", transfer),
@@ -240,8 +271,35 @@ function CodeFrame({
       if (e.data?.still !== 1) return;
       if (e.data.type === "ready") {
         const { theme, values, metrics } = latest.current;
-        post("init", { theme, values, metrics: usesMetrics ? metrics : null, audio: null });
+        post("init", {
+          theme,
+          values,
+          metrics: usesMetrics ? metrics : null,
+          audio: null,
+          media: null,
+        });
         setReady(true);
+      } else if (e.data.type === "control") {
+        const { action, position } = e.data;
+        // A widget can't spam the player: one press every 150 ms at most.
+        const now = performance.now();
+        if (!latest.current.usesPlayback || !mediaActions.includes(action)) return;
+        if (now - lastControl.current < 150) return;
+        lastControl.current = now;
+        controlMedia(action, typeof position === "number" ? position : undefined).catch(reportError);
+      } else if (e.data.type === "menu" && frame.current) {
+        // Right-clicking inside the widget still opens Still's menu.
+        const f = frame.current;
+        const r = f.getBoundingClientRect();
+        const scale = r.width / (f.offsetWidth || r.width);
+        f.dispatchEvent(
+          new MouseEvent("contextmenu", {
+            bubbles: true,
+            cancelable: true,
+            clientX: r.left + Number(e.data.x) * scale,
+            clientY: r.top + Number(e.data.y) * scale,
+          }),
+        );
       } else if (e.data.type === "error") {
         errorRef.current?.({
           message: String(e.data.message).slice(0, 300),
@@ -265,18 +323,22 @@ function CodeFrame({
     if (ready && audio) return subscribeAudio((f) => post("audio", f));
   }, [ready, audio, post]);
   useEffect(() => {
+    if (ready && usesMedia) return subscribeMedia((m) => post("media", m));
+  }, [ready, usesMedia, post]);
+  useEffect(() => {
     if (!ready) return;
     let live = true;
-    // Without the font the widget falls back to a system font, which is fine.
-    fontFaces(a.font)
-      .then((f) => {
-        if (live && f) post("font", f, f.faces.map((x) => x.data));
-      })
-      .catch(() => {});
+    // Without a font the widget falls back to a system font, which is fine.
+    for (const family of JSON.parse(familiesKey) as string[])
+      fontFaces(family)
+        .then((f) => {
+          if (live && f) post("font", f, f.faces.map((x) => x.data));
+        })
+        .catch(() => {});
     return () => {
       live = false;
     };
-  }, [ready, a.font, post]);
+  }, [ready, familiesKey, post]);
   return (
     <iframe
       ref={frame}

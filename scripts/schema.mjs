@@ -71,8 +71,12 @@ const field = {
   properties: {
     key: fieldKey,
     label: { type: "string", minLength: 1, maxLength: 40 },
-    type: { enum: ["number", "color", "toggle", "text", "select"] },
-    default: { type: ["number", "string", "boolean"], description: "Must match the type; a select default must be one of its options." },
+    type: { enum: ["number", "color", "toggle", "text", "select", "font"] },
+    default: {
+      type: ["number", "string", "boolean"],
+      description:
+        "Must match the type. A select default must be one of its options; a font default is Manrope, DM Sans or Consolas.",
+    },
     min: { type: "number" },
     max: { type: "number" },
     step: { type: "number" },
@@ -88,7 +92,7 @@ const code = {
     css: { type: "string" },
     js: { type: "string" },
     fields: { type: "array", maxItems: 24, items: { $ref: "#/$defs/field" } },
-    permissions: { type: "array", uniqueItems: true, items: { enum: ["audio", "metrics"] } },
+    permissions: { type: "array", uniqueItems: true, items: { enum: ["audio", "metrics", "media", "playback"] } },
   },
 };
 const metadata = {
@@ -119,6 +123,7 @@ const widget = {
     enabled: bool,
     clickThrough: bool,
     alwaysOnTop: bool,
+    locked: { ...bool, description: "Locked widgets can't be dragged, and code widgets get the mouse." },
     x: num(-20000, 20000),
     y: num(-20000, 20000),
     width: num(120, 1600),

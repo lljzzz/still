@@ -2678,6 +2678,145 @@ kbd {
   border-color: #a0624f;
 }
 
+/* ---------- setups ---------- */
+.page-intro {
+  max-width: 640px;
+  margin: -12px 0 26px;
+  color: #a2ad97;
+  font-size: 12px;
+  line-height: 1.6;
+}
+.setup-preview {
+  height: 190px;
+  padding: 18px;
+  background: linear-gradient(135deg, #34402e, #293224);
+}
+.setup-import .setup-preview {
+  height: 220px;
+  border-radius: 6px;
+  margin-bottom: 18px;
+}
+.setup-map {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.setup-screen {
+  fill: #1b2218;
+  stroke: #56644a;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.setup-widget {
+  fill: currentColor;
+  fill-opacity: 0.35;
+  stroke: currentColor;
+  stroke-width: 1.5px;
+  vector-effect: non-scaling-stroke;
+}
+.setup-widget.off {
+  fill-opacity: 0.08;
+  stroke-dasharray: 3 3;
+}
+.setup-card-info {
+  padding: 16px 18px 6px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.setup-card-info h2 {
+  font-size: 14px;
+  font-weight: 500;
+}
+.setup-card-info span {
+  display: block;
+  margin-top: 5px;
+  color: #93a086;
+  font-size: 11px;
+}
+.setup-card-info .primary-button {
+  padding: 7px 14px;
+}
+.setup-card-info .setup-current {
+  margin: 0;
+  color: #bbcea5;
+}
+.setup-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 18px 12px;
+}
+.text-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.setup-keep {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 14px 0 4px;
+  font-size: 12px;
+  color: #c6d3b8;
+}
+.empty-library p {
+  max-width: 360px;
+  color: #93a086;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* ---------- snapping ---------- */
+.snap-guide {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  --guide: #cfe3b6;
+}
+.snap-guide.left,
+.snap-guide.right {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--guide);
+  box-shadow: 0 0 8px var(--guide);
+}
+.snap-guide.left {
+  left: 0;
+}
+.snap-guide.right {
+  right: 0;
+}
+.snap-guide.top,
+.snap-guide.bottom {
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--guide);
+  box-shadow: 0 0 8px var(--guide);
+}
+.snap-guide.top {
+  top: 0;
+}
+.snap-guide.bottom {
+  bottom: 0;
+}
+.snap-guide.centerX {
+  top: 0;
+  bottom: 0;
+  left: calc(50% - 1px);
+  border-left: 2px dashed var(--guide);
+}
+.snap-guide.centerY {
+  left: 0;
+  right: 0;
+  top: calc(50% - 1px);
+  border-top: 2px dashed var(--guide);
+}
+
 /* ---------- code widgets ---------- */
 .code-frame {
   position: absolute;
@@ -2690,6 +2829,12 @@ kbd {
   background: transparent;
   color-scheme: dark;
   pointer-events: none;
+}
+/* Locked desktop widgets and the editor's previews get the mouse. */
+.overlay.locked .code-frame,
+.studio-preview .code-frame,
+.selected-widget .code-frame {
+  pointer-events: auto;
 }
 .edit-code {
   margin-top: 4px;

@@ -2,6 +2,7 @@ import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import {
   Check,
   EyeOff,
+  Lock,
   MousePointer2,
   Pin,
   SlidersHorizontal,
@@ -246,6 +247,17 @@ export function ContextMenu({
       >
         <Pin size={15} />
         Always on top{widget.alwaysOnTop && <Check size={14} />}
+      </button>
+      <button
+        role="menuitemcheckbox"
+        aria-checked={widget.locked}
+        onClick={() => {
+          patch({ locked: !widget.locked });
+          close();
+        }}
+      >
+        <Lock size={15} />
+        Lock position{widget.locked && <Check size={14} />}
       </button>
       <div className="menu-rule" />
       <button

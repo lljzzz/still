@@ -337,6 +337,10 @@
         "alwaysOnTop": {
           "type": "boolean"
         },
+        "locked": {
+          "type": "boolean",
+          "description": "Locked widgets can't be dragged, and code widgets get the mouse."
+        },
         "x": {
           "type": "number",
           "minimum": -20000,
@@ -490,6 +494,7 @@
         "enabled",
         "clickThrough",
         "alwaysOnTop",
+        "locked",
         "x",
         "y",
         "width",
@@ -538,7 +543,9 @@
           "items": {
             "enum": [
               "audio",
-              "metrics"
+              "metrics",
+              "media",
+              "playback"
             ]
           }
         }
@@ -569,7 +576,8 @@
             "color",
             "toggle",
             "text",
-            "select"
+            "select",
+            "font"
           ]
         },
         "default": {
@@ -578,7 +586,7 @@
             "string",
             "boolean"
           ],
-          "description": "Must match the type; a select default must be one of its options."
+          "description": "Must match the type. A select default must be one of its options; a font default is Manrope, DM Sans or Consolas."
         },
         "min": {
           "type": "number"

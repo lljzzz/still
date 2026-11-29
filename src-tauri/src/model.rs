@@ -134,12 +134,15 @@ pub struct Code {
     pub css: String,
     pub js: String,
     pub fields: Vec<Field>,
-    /// "audio" and/or "metrics".
+    /// Any of "audio", "metrics", "media" (now playing) and "playback"
+    /// (play, pause, skip and seek).
     pub permissions: Vec<String>,
 }
 pub const MAX_CODE_BYTES: usize = 128 * 1024;
-const FIELD_TYPES: [&str; 5] = ["number", "color", "toggle", "text", "select"];
-const PERMISSIONS: [&str; 2] = ["audio", "metrics"];
+/// Fonts that ship with Still. Imported fonts are named "font-<id>".
+pub const BUILTIN_FONTS: [&str; 3] = ["Manrope", "DM Sans", "Consolas"];
+const FIELD_TYPES: [&str; 6] = ["number", "color", "toggle", "text", "select", "font"];
+const PERMISSIONS: [&str; 4] = ["audio", "metrics", "media", "playback"];
 
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -150,6 +153,9 @@ pub struct Widget {
     pub enabled: bool,
     pub click_through: bool,
     pub always_on_top: bool,
+    /// A locked widget can't be dragged, and code widgets get the mouse.
+    #[serde(default)]
+    pub locked: bool,
     pub x: f64,
     pub y: f64,
     pub width: f64,
@@ -244,6 +250,57 @@ pub struct Config {
     pub fonts: Vec<FontAsset>,
     #[serde(default)]
     pub settings: Settings,
+    /// Saved desktops: a set of widgets with their settings and positions.
+    #[serde(default)]
+    pub setups: Vec<Setup>,
+}
+#[derive(Clone, Serialize, Deserialize, Debug)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Setup {
+    pub id: String,
+    pub name: String,
+    /// When it was last saved, in Unix milliseconds.
+    pub saved: u64,
+    pub widgets: Vec<Widget>,
+}
+pub const MAX_SETUPS: usize = 32;
+pub fn validate_setup_name(name: &str) -> Result<(), String> {
+    if name.trim().is_empty() || name.chars().count() > 60 {
+        return Err("Give the setup a name of up to 60 characters".into());
+    }
+    Ok(())
+}
+pub fn validate_setup(s: &Setup) -> Result<(), String> {
+    if !safe_id(&s.id) {
+        return Err("Invalid setup ID".into());
+    }
+    validate_setup_name(&s.name)?;
+    if s.widgets.is_empty() || s.widgets.len() > 64 {
+        return Err("A setup holds 1 to 64 widgets".into());
+    }
+    let ids: BTreeSet<&String> = s.widgets.iter().map(|w| &w.id).collect();
+    if ids.len() != s.widgets.len() {
+        return Err("A setup can't hold the same widget twice".into());
+    }
+    s.widgets.iter().try_for_each(validate)
+}
+/// Whether a font name is one Still ships with or one the user imported.
+pub fn font_installed(c: &Config, family: &str) -> bool {
+    BUILTIN_FONTS.contains(&family) || c.fonts.iter().any(|f| f.family == family)
+}
+/// Points a widget's fonts that aren't installed (any more) back at the
+/// default, so a setup still loads after a font was removed.
+pub fn fix_fonts(c: &Config, w: &mut Widget) {
+    if !font_installed(c, &w.appearance.font) {
+        w.appearance.font = "Manrope".into();
+    }
+    for f in w.code.fields.iter().filter(|f| f.kind == "font") {
+        if let Some(Value::String(v)) = w.values.get(&f.key) {
+            if !font_installed(c, v) {
+                w.values.remove(&f.key);
+            }
+        }
+    }
 }
 #[derive(Clone, Serialize, Deserialize, Debug)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -321,6 +378,7 @@ pub fn make_widget(pkg: WidgetPackage, id: String, source: String) -> Result<Wid
         name: pkg.name,
         enabled: true,
         click_through: false,
+        locked: false,
         always_on_top: false,
         x: 80.0,
         y: if is_system { 360.0 } else { 100.0 },
@@ -397,6 +455,7 @@ pub fn defaults() -> Config {
         schema_version: SCHEMA_VERSION,
         widgets,
         fonts: vec![],
+        setups: vec![],
         settings: Settings::default(),
     }
 }
@@ -428,7 +487,7 @@ pub fn validate(w: &Widget) -> Result<(), String> {
             return Err("Colors must be six-digit hex values".into());
         }
     }
-    if !["Manrope", "DM Sans", "Consolas"].contains(&a.font.as_str())
+    if !BUILTIN_FONTS.contains(&a.font.as_str())
         && !(a.font.starts_with("font-") && safe_id(&a.font))
     {
         return Err("Import the font before selecting it".into());
@@ -520,7 +579,7 @@ pub fn validate_code(code: &Code, kind: &str) -> Result<(), String> {
     if unique.len() != code.permissions.len()
         || code.permissions.iter().any(|p| !PERMISSIONS.contains(&p.as_str()))
     {
-        return Err("Code widgets can ask for audio and metrics only".into());
+        return Err("Code widgets can ask for audio, metrics, now playing and playback control only".into());
     }
     let keys: BTreeSet<&String> = code.fields.iter().map(|f| &f.key).collect();
     if code.fields.len() > 24 || keys.len() != code.fields.len() {
@@ -533,6 +592,8 @@ pub fn validate_code(code: &Code, kind: &str) -> Result<(), String> {
             ("color", Value::String(c)) => hex_color(c),
             ("text", Value::String(t)) => t.len() <= 500,
             ("select", Value::String(o)) => f.options.contains(o),
+            // Packages can only default to a font everyone has.
+            ("font", Value::String(name)) => BUILTIN_FONTS.contains(&name.as_str()),
             _ => false,
         };
         let ok = field_key(&f.key)
@@ -594,6 +655,8 @@ pub fn validate_config(c: &Config) -> bool {
             .iter()
             .all(|f| safe_id(&f.id) && f.id == f.family && f.name.len() <= 120)
         && validate_settings(&c.settings).is_ok()
+        && c.setups.len() <= MAX_SETUPS
+        && c.setups.iter().all(|s| validate_setup(s).is_ok())
 }
 pub fn merge(target: &mut Value, patch: Value) {
     if let (Some(t), Some(p)) = (target.as_object_mut(), patch.as_object()) {
@@ -735,16 +798,32 @@ mod tests {
         }
     }
     #[test]
+    fn setups_validate_and_fall_back_to_installed_fonts() {
+        let mut c = defaults();
+        let mut w = c.widgets.values().next().unwrap().clone();
+        w.appearance.font = "font-gone".into();
+        fix_fonts(&c, &mut w);
+        assert_eq!(w.appearance.font, "Manrope");
+        let s = Setup { id: "setup-1".into(), name: "Evening".into(), saved: 0, widgets: vec![w.clone()] };
+        assert!(validate_setup(&s).is_ok());
+        assert!(validate_setup(&Setup { name: "  ".into(), ..s.clone() }).is_err());
+        assert!(validate_setup(&Setup { widgets: vec![w.clone(), w.clone()], ..s.clone() }).is_err());
+        assert!(validate_setup(&Setup { widgets: vec![], ..s.clone() }).is_err());
+        c.setups.push(s);
+        assert!(validate_config(&c));
+    }
+    #[test]
     fn code_packages_validate_fields_and_permissions() {
         let pkg = parse_package(serde_json::json!({
             "format": "still-widget", "version": 1, "kind": "code",
             "name": "Bars", "author": "A", "description": "",
             "code": {
                 "html": "<canvas></canvas>", "js": "still.on(\"audio\", () => {})",
-                "permissions": ["audio"],
+                "permissions": ["audio", "media", "playback"],
                 "fields": [
                     { "key": "count", "label": "Bars", "type": "number", "default": 32, "min": 8, "max": 64 },
-                    { "key": "shape", "label": "Shape", "type": "select", "default": "round", "options": ["round", "square"] }
+                    { "key": "shape", "label": "Shape", "type": "select", "default": "round", "options": ["round", "square"] },
+                    { "key": "face", "label": "Font", "type": "font", "default": "DM Sans" }
                 ]
             }
         }))
@@ -762,6 +841,14 @@ mod tests {
         w.code.fields[1].default_value = "triangle".into();
         assert!(validate(&w).is_err());
         w.code.fields[1].default_value = "round".into();
+        // A package can't default to a font only its author imported.
+        w.code.fields[2].default_value = "font-123".into();
+        assert!(validate(&w).is_err());
+        w.code.fields[2].default_value = "Manrope".into();
+        // But a user can pick one.
+        w.values.insert("face".into(), "font-123".into());
+        assert!(validate(&w).is_ok());
+        w.values.clear();
         w.code.js = "x".repeat(MAX_CODE_BYTES + 1);
         assert!(validate(&w).is_err());
         w.code = Code::default();

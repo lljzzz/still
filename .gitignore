@@ -9,3 +9,5 @@ qa/
 registry/
 # Built release files (scripts/release.mjs).
 release/
+# Local Claude Code settings.
+.claude/

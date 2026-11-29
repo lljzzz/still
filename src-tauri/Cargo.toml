@@ -1,6 +1,6 @@
 [package]
 name = "still"
-version = "0.5.0"
+version = "0.6.0"
 description = "Desktop widgets for Windows"
 license = "MIT"
 repository = "https://github.com/lljzzz/still"
@@ -18,7 +18,8 @@ cpal = "0.18"
 tauri-plugin-updater = "2"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_UI_WindowsAndMessaging", "Win32_UI_Shell", "Win32_UI_Accessibility"] }
+windows = { version = "0.62", features = ["Media_Control", "Foundation", "Storage_Streams"] }
 
 [profile.release]
 codegen-units = 1

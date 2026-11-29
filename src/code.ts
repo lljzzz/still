@@ -37,14 +37,37 @@ const BOOTSTRAP = `(() => {
   const fail = (error, line) =>
     send({ type: "error", message: String((error && error.message) || error), line: line ?? lineOf(error) });
   let started = false, ready = false, main = null;
+  // Apps report the position now and then; work out where the song is now.
+  let media = null;
+  const mediaNow = () => {
+    if (!media) return null;
+    const m = Object.assign({}, media);
+    if (m.playing) {
+      m.position += Math.max(0, Date.now() - m.updatedAt) / 1000;
+      if (m.duration > 0) m.position = Math.min(m.position, m.duration);
+    }
+    return m;
+  };
   const still = {
     theme: {}, values: {}, metrics: null, audio: null,
+    get media() { return mediaNow(); },
+    set media(m) { media = m; },
+    player: {},
     size: { width: innerWidth, height: innerHeight },
     on(type, fn) {
       (listeners[type] = listeners[type] || new Set()).add(fn);
       return () => listeners[type].delete(fn);
     },
     __start(fn) { main = fn; run(); },
+  };
+  const control = (action, position) => send({ type: "control", action, position });
+  still.player = {
+    toggle: () => control("toggle"),
+    play: () => control("play"),
+    pause: () => control("pause"),
+    next: () => control("next"),
+    previous: () => control("previous"),
+    seek: (seconds) => control("seek", Number(seconds)),
   };
   const emit = (type, data) => {
     if (listeners[type]) for (const fn of listeners[type]) { try { fn(data); } catch (e) { fail(e); } }
@@ -76,11 +99,27 @@ const BOOTSTRAP = `(() => {
       for (const face of data.faces)
         new FontFace(data.family, face.data, { weight: String(face.weight) })
           .load().then((f) => document.fonts.add(f)).catch(() => {});
+    } else if (type === "click") {
+      // Clicks on a draggable widget arrive from the app as coordinates.
+      const target = document.elementFromPoint(data.x, data.y) || document.body;
+      target.dispatchEvent(new MouseEvent("click", {
+        bubbles: true, cancelable: true, view: window, clientX: data.x, clientY: data.y,
+      }));
+    } else if (type === "media") {
+      media = data;
+      emit("media", mediaNow());
     } else if (type in { theme: 1, values: 1, metrics: 1, audio: 1 }) {
       still[type] = data;
       if (type === "theme") applyTheme(data);
       emit(type, data);
     }
+  });
+  setInterval(() => {
+    if (media && media.playing && listeners.media && listeners.media.size) emit("media", mediaNow());
+  }, 1000);
+  addEventListener("contextmenu", (e) => {
+    e.preventDefault();
+    send({ type: "menu", x: e.clientX, y: e.clientY });
   });
   addEventListener("resize", () => {
     still.size = { width: innerWidth, height: innerHeight };
@@ -114,10 +153,14 @@ export const codeReference = [
   ["still.values", "Your settings from the Fields tab, by key."],
   ['still.on("values", fn)', "Runs when a setting changes."],
   ['still.on("audio", fn)', "About 30 times a second while sound plays: { level, peak, bands[48], wave[128] }. Needs Audio."],
+  ['still.on("media", fn)', "What's playing in Spotify, a browser or another player: { title, artist, album, app, playing, position, duration, art }, or null. Runs when it changes and every second while playing. still.media has the latest. Needs Now playing."],
+  ["still.player", "toggle(), play(), pause(), next(), previous() and seek(seconds) for the app that's playing. Check still.media.canNext, canPrevious, canSeek and canPlayPause first. Needs Playback control."],
+  ["Clicks", "Click handlers work while the widget can be dragged; a click is a press that doesn't move. Hover, scrolling and dragging inside need Lock position (Behavior)."],
   ['still.on("metrics", fn)', "Every second: { cpu, cores, usedMemory, totalMemory, disks, netDown, netUp, uptime }. Needs System metrics."],
   ['still.on("theme", fn)', "Runs when the Appearance colors or font change."],
   ['still.on("resize", fn)', "Runs when the widget is resized. still.size has { width, height }."],
   ["var(--accent) var(--text) var(--muted)", "CSS variables from Appearance. Also --background, --font and --scale."],
+  ["Font settings", "A font setting's value is a font name. Use it with el.style.fontFamily = still.values.yourKey."],
 ] as const;
 
 export const starterPackage: WidgetPackage = {

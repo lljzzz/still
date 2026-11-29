@@ -45,7 +45,7 @@ export interface Appearance {
   /** Accent dots before labels. */
   markers: boolean;
 }
-export type FieldType = "number" | "color" | "toggle" | "text" | "select";
+export type FieldType = "number" | "color" | "toggle" | "text" | "select" | "font";
 export type FieldValue = number | string | boolean;
 /** A setting a code widget's author exposes in the editor. */
 export interface CodeField {
@@ -58,7 +58,17 @@ export interface CodeField {
   step?: number;
   options?: string[];
 }
-export type CodePermission = "audio" | "metrics";
+export type CodePermission = "audio" | "metrics" | "media" | "playback";
+export const codePermissions: CodePermission[] = ["audio", "metrics", "media", "playback"];
+/** How permissions are named in the app, in this order. */
+export const permissionNames: Record<CodePermission, string> = {
+  audio: "Audio",
+  metrics: "System metrics",
+  media: "Now playing",
+  playback: "Playback control",
+};
+/** Fonts that ship with Still. Imported fonts are named "font-<id>". */
+export const builtinFontFamilies = ["Manrope", "DM Sans", "Consolas"];
 export interface WidgetCode {
   html: string;
   css: string;
@@ -95,6 +105,8 @@ export interface WidgetConfig extends WidgetOptions {
   enabled: boolean;
   clickThrough: boolean;
   alwaysOnTop: boolean;
+  /** Locked widgets can't be dragged, and code widgets get the mouse. */
+  locked: boolean;
   x: number;
   y: number;
   width: number;
@@ -126,6 +138,68 @@ export interface Config {
   widgets: Record<string, WidgetConfig>;
   fonts: FontAsset[];
   settings: Settings;
+  /** Saved desktops: a set of widgets with their settings and positions. */
+  setups: Setup[];
+}
+export interface Setup {
+  id: string;
+  name: string;
+  /** When it was last saved, in Unix milliseconds. */
+  saved: number;
+  widgets: WidgetConfig[];
+}
+/** A setup saved to a file, with the imported fonts its widgets use. */
+export interface SetupFile {
+  format: "still-setup";
+  version: 1;
+  name: string;
+  widgets: WidgetConfig[];
+  fonts: { family: string; name: string; data: string }[];
+}
+export const setupLimits = { setups: 32, name: 60, widgets: 64, fileBytes: 40 * 1024 * 1024 };
+
+/** Imported fonts (not the built-in ones) that these widgets use. */
+export function fontsUsed(widgets: WidgetConfig[]) {
+  const used = new Set<string>();
+  for (const w of widgets) {
+    if (w.appearance.font.startsWith("font-")) used.add(w.appearance.font);
+    for (const f of w.code.fields) {
+      const v = w.values[f.key];
+      if (f.type === "font" && typeof v === "string" && v.startsWith("font-")) used.add(v);
+    }
+  }
+  return [...used];
+}
+/** The same widgets, with font names swapped as `names` says. */
+export function renameFonts(widgets: WidgetConfig[], names: Map<string, string>) {
+  const swap = (f: string) => names.get(f) ?? f;
+  return widgets.map((w) => ({
+    ...w,
+    appearance: { ...w.appearance, font: swap(w.appearance.font) },
+    values: Object.fromEntries(
+      Object.entries(w.values).map(([k, v]) => [
+        k,
+        typeof v === "string" && w.code.fields.some((f) => f.key === k && f.type === "font")
+          ? swap(v)
+          : v,
+      ]),
+    ),
+  }));
+}
+/** Why a file can't be imported as a setup, or null when it looks right. */
+export function checkSetupFile(file: unknown): string | null {
+  const f = file as Partial<SetupFile> | null;
+  if (!f || typeof f !== "object" || f.format !== "still-setup" || f.version !== 1)
+    return "Choose a Still setup file.";
+  if (typeof f.name !== "string" || !f.name.trim() || f.name.length > setupLimits.name)
+    return "The setup needs a name of up to 60 characters.";
+  if (!Array.isArray(f.widgets) || !f.widgets.length || f.widgets.length > setupLimits.widgets)
+    return "A setup holds 1 to 64 widgets.";
+  if (f.widgets.some((w) => !w || typeof w !== "object" || !["clock", "system", "custom", "code"].includes(w.kind)))
+    return "This setup has a widget type Still doesn't know.";
+  if (!Array.isArray(f.fonts) || f.fonts.some((x) => typeof x?.family !== "string" || typeof x?.data !== "string"))
+    return "This setup's fonts are damaged.";
+  return null;
 }
 export interface WidgetPackage {
   format: "still-widget";
@@ -332,6 +406,7 @@ function baseWidget(
     enabled: true,
     clickThrough: false,
     alwaysOnTop: false,
+    locked: false,
     x: 80,
     y: kind === "system" ? 360 : 100,
     width: 360,
@@ -373,6 +448,7 @@ export const defaults: Config = {
   schemaVersion: 3,
   settings: structuredClone(defaultSettings),
   fonts: [],
+  setups: [],
   widgets: {
     clock: makeWidget(builtins[0].package, "clock", "builtin:clock"),
     system: makeWidget(builtins[1].package, "system", "builtin:system"),
@@ -402,6 +478,7 @@ export function migrateConfig(raw: Config): Config {
       shortcuts: { ...defaultSettings.shortcuts, ...raw.settings?.shortcuts },
     },
     fonts: raw.fonts ?? [],
+    setups: raw.setups ?? [],
     widgets: Object.fromEntries(
       Object.entries(raw.widgets).map(([id, w]) => {
         const base: WidgetConfig = {
@@ -467,8 +544,8 @@ export function checkPackage(p: unknown): string | null {
       return "Code widgets need HTML or JavaScript.";
     const size = [c.html, c.css, c.js].reduce((n, t) => n + (t?.length ?? 0), 0);
     if (size > codeLimitBytes) return "Widget code must be smaller than 128 KB.";
-    if (c.permissions?.some((x) => x !== "audio" && x !== "metrics"))
-      return "Code widgets can ask for audio and metrics only.";
+    if (c.permissions?.some((x) => !codePermissions.includes(x)))
+      return "Code widgets can ask for audio, metrics, now playing and playback control only.";
   }
   if ((pkg.blocks?.length ?? 0) > limits.blocks)
     return `Packages can contain up to ${limits.blocks} blocks.`;

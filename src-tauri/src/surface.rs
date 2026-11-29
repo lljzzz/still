@@ -25,10 +25,13 @@ unsafe extern "system" fn frameless_proc(
     use windows_sys::Win32::UI::{
         Shell::DefSubclassProc,
         WindowsAndMessaging::{
-            GWL_STYLE, STYLESTRUCT, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING, WS_CAPTION,
-            WS_THICKFRAME,
+            GWL_STYLE, STYLESTRUCT, WINDOWPOS, WM_NCACTIVATE, WM_NCPAINT, WM_STYLECHANGING,
+            WM_WINDOWPOSCHANGING, WS_CAPTION, WS_THICKFRAME,
         },
     };
+    if msg == WM_WINDOWPOSCHANGING {
+        crate::desktop::adjust(hwnd, lp as *mut WINDOWPOS);
+    }
     if msg == WM_STYLECHANGING && wp as i32 == GWL_STYLE && lp != 0 {
         (*(lp as *mut STYLESTRUCT)).styleNew &= !(WS_CAPTION | WS_THICKFRAME);
     }
@@ -114,6 +117,7 @@ fn apply_inner(window: &tauri::WebviewWindow, widget: &Widget) -> Result<(), Str
         if set(hwnd, &mut data) == 0 {
             return Err("Windows could not apply the background effect".into());
         }
+        crate::desktop::set_on_desktop(hwnd as _, !widget.always_on_top);
     }
     clip(window, widget)
 }

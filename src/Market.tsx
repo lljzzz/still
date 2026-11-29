@@ -11,7 +11,9 @@ import {
 import {
   builtins,
   checkPackage,
+  codePermissions,
   makeWidget,
+  permissionNames,
   type Metrics,
   type WidgetKind,
   type WidgetPackage,
@@ -405,13 +407,11 @@ function PackageDialog({
           )}
           {p.kind === "code" && (
             <div>
-              <dt>Can read</dt>
+              <dt>Access</dt>
               <dd>
-                {[
-                  p.code?.permissions?.includes("audio") && "Audio",
-                  p.code?.permissions?.includes("metrics") && "System metrics",
-                ]
-                  .filter(Boolean)
+                {codePermissions
+                  .filter((x) => p.code?.permissions?.includes(x))
+                  .map((x) => permissionNames[x])
                   .join(", ") || "Nothing extra"}
               </dd>
             </div>
